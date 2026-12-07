@@ -14,4 +14,3 @@ def new_dnode(value):
 def new_bst_node(key):
     """Node BST. Satu timestamp bisa menampung beberapa aktivitas (daftar events)."""
     return {"key": key, "events": [], "left": None, "right": None}
-
