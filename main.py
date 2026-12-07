@@ -1,13 +1,32 @@
-"""Program utama: menu CLI Digital Forensic Timeline Simulator (simulasi)."""
+"""Entrypoint Digital Forensic Timeline Simulator."""
 
+import argparse
+from collections import deque
+import tkinter as tk
+from tkinter import ttk
+
+import matplotlib
+matplotlib.use("TkAgg")
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.figure import Figure
+from matplotlib.path import Path
+from matplotlib.patches import PathPatch
+
+from data.demo_data import build_example_project
 from data.sample_dataset import load_sample
 from models.data_model import VALID_ACTIONS, is_valid_timestamp, make_activity
-from services.artifact_registry import registry_get_device
+from services.artifact_registry import (
+    registry_get_activity,
+    registry_get_device,
+)
 from services.project_service import (
     project_activities_at, project_activities_between, project_activity_by_id,
     project_add_activity, project_chronology, project_navigate, project_new,
     project_next_activity_id, project_recent_history, project_related, project_traverse,
 )
+from structures.array_list import al_to_list
+from structures.graph import graph_add_relation
+from structures.stack import stack_push, stack_to_list
 
 MENU = """
 ========== DIGITAL FORENSIC TIMELINE SIMULATOR (SIMULASI) ==========
@@ -191,5 +210,1390 @@ def main():
         print("\nInput dihentikan. Keluar.")
 
 
+class ForensicWorkbench:
+    APP_BG = "#F7F7F5"
+    SURFACE = "#ffffff"
+    SURFACE_SOFT = "#fbfbf9"
+    INK = "#273332"
+    MUTED = "#717d7c"
+    BORDER = "#e6e6e2"
+    NAVY = "#253c39"
+    BLUE = "#0f766e"
+    TEAL = "#0f766e"
+
+    def __init__(self, root):
+        self.root = root
+        self.project = build_example_project()
+        self.node_positions = {}
+        self.graph_canvas = None
+        self.graph_figure = None
+        self.selected_node = "D01"
+        self.active_path = []
+        self.hovered_node = None
+        self.animation_job = None
+        self.zoom_level = 1.0
+        self.dark_mode = False
+
+        root.title("Digital Forensic Timeline Simulator - Forensic Workbench")
+        root.geometry("1440x900")
+        root.minsize(1120, 720)
+        root.configure(bg=self.APP_BG)
+        self.style = ttk.Style(root)
+        self.style.theme_use("clam")
+        self.style.configure(
+            "Treeview",
+            background=self.SURFACE,
+            fieldbackground=self.SURFACE,
+            foreground=self.INK,
+            borderwidth=0,
+            rowheight=34,
+            font=("Segoe UI", 9),
+        )
+        self.style.configure(
+            "Treeview.Heading",
+            background="#f0f1ee",
+            foreground="#667372",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+        )
+        self.style.map("Treeview", background=[("selected", "#dce9ff")],
+                       foreground=[("selected", self.INK)])
+        self.style.configure(
+            "TCombobox",
+            fieldbackground=self.SURFACE,
+            background=self.SURFACE,
+            foreground=self.INK,
+            arrowcolor=self.BLUE,
+            padding=5,
+            focuscolor=self.TEAL,
+        )
+        self.style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", self.SURFACE)],
+            foreground=[("readonly", self.INK)],
+        )
+
+        shell = tk.Frame(root, bg=self.APP_BG)
+        shell.pack(fill="both", expand=True)
+        sidebar = tk.Frame(shell, bg=self.NAVY, width=220)
+        sidebar.pack(side="left", fill="y")
+        sidebar.pack_propagate(False)
+        tk.Label(
+            sidebar,
+            text="FORENSIC ATLAS",
+            justify="left",
+            fg="#ffffff",
+            bg=self.NAVY,
+            font=("Segoe UI", 17, "bold"),
+        ).pack(anchor="w", padx=22, pady=(22, 2))
+        tk.Label(
+            sidebar,
+            text="SIMULATION WORKSPACE",
+            fg="#8fa9c1",
+            bg=self.NAVY,
+            font=("Segoe UI", 7, "bold"),
+        ).pack(anchor="w", padx=22, pady=(0, 22))
+        tk.Frame(sidebar, bg="#2b4058", height=1).pack(fill="x", padx=16, pady=(0, 14))
+
+        self.nav_items = {}
+        nav_options = (
+            ("graph", "Graf Relasi", "Ctrl+1"),
+            ("timeline", "Timeline", "Ctrl+2"),
+            ("bst", "Indeks Waktu", "Ctrl+3"),
+            ("history", "Jejak Analisis", "Ctrl+4"),
+        )
+        for key, label, number in nav_options:
+            item = tk.Frame(sidebar, bg=self.NAVY, cursor="hand2")
+            item.pack(fill="x", padx=10, pady=3)
+            icon = tk.Canvas(item, width=20, height=20, bg=self.NAVY,
+                             highlightthickness=0)
+            icon.pack(side="left", padx=(11, 9), pady=10)
+            self.draw_nav_icon(icon, key)
+            label_widget = tk.Label(item, text=label, fg="#bdcbd8", bg=self.NAVY,
+                                    font=("Segoe UI", 9, "bold"))
+            label_widget.pack(side="left", pady=10)
+            shortcut = tk.Label(item, text=number, fg="#8398ad", bg=self.NAVY,
+                                font=("Segoe UI", 7))
+            shortcut.pack(side="right", padx=8)
+            for widget in (item, icon, label_widget, shortcut):
+                widget.bind("<Button-1>", lambda _event, page_key=key: self.show_page(page_key))
+            self.nav_items[key] = (item, icon, label_widget, shortcut)
+
+        footer = tk.Frame(sidebar, bg="#19334f", padx=12, pady=10)
+        footer.pack(side="bottom", fill="x", padx=12, pady=16)
+        tk.Label(footer, text="SIMULATION MODE", fg="#a9bbce", bg="#19334f",
+                 font=("Segoe UI", 7, "bold")).pack(anchor="w")
+        tk.Label(footer, text="FICTIONAL DATA ONLY", fg="#6be0c3", bg="#19334f",
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(4, 8))
+        self.theme_button = tk.Button(
+            footer,
+            text="Use dark theme",
+            command=self.toggle_theme,
+            bg="#24445f",
+            fg="#ffffff",
+            activebackground="#315b78",
+            activeforeground="#ffffff",
+            relief="flat",
+            font=("Segoe UI", 8),
+            cursor="hand2",
+        )
+        self.theme_button.pack(fill="x", ipady=4)
+
+        main_area = tk.Frame(shell, bg=self.APP_BG)
+        main_area.pack(side="left", fill="both", expand=True)
+        header = tk.Frame(main_area, bg=self.SURFACE, padx=24, pady=11)
+        header.pack(fill="x")
+        title_block = tk.Frame(header, bg=self.SURFACE)
+        title_block.pack(side="left", fill="x", expand=True)
+        tk.Label(
+            title_block,
+            text="Simulasi   /   Graf Relasi",
+            fg=self.INK,
+            bg=self.SURFACE,
+            font=("Segoe UI", 12, "bold"),
+        )
+        self.breadcrumb_label = title_block.winfo_children()[-1]
+        self.breadcrumb_label.pack(anchor="w")
+        tk.Label(
+            title_block,
+            text="CASE SIM-2026-12",
+            fg=self.MUTED,
+            bg=self.SURFACE,
+            font=("Segoe UI", 8),
+        ).pack(anchor="w", pady=(3, 0))
+
+        actions = tk.Frame(header, bg=self.SURFACE)
+        actions.pack(side="right")
+        self.search_button = tk.Button(
+            actions,
+            text="Search   Ctrl+K",
+            command=self.open_command_palette,
+            bg=self.SURFACE_SOFT,
+            fg=self.INK,
+            activebackground="#e9eff6",
+            relief="flat",
+            font=("Segoe UI", 8),
+            padx=12,
+            pady=7,
+            cursor="hand2",
+        )
+        self.search_button.pack(side="left", padx=(0, 7))
+        tk.Button(
+            actions,
+            text="Components",
+            command=self.open_component_sheet,
+            bg=self.SURFACE,
+            fg=self.MUTED,
+            activebackground=self.SURFACE_SOFT,
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=10,
+            pady=7,
+            cursor="hand2",
+        ).pack(side="left")
+
+        notice = tk.Frame(main_area, bg="#fff4d8", padx=15, pady=8)
+        notice.pack(fill="x", padx=18, pady=(9, 0))
+        tk.Label(notice, text="SIMULATION NOTICE", fg="#956500", bg="#fff4d8",
+                 font=("Segoe UI", 8, "bold")).pack(side="left")
+        tk.Label(notice, text="Dataset simulasi fiktif — bukan bukti forensik nyata.",
+                 fg="#745715", bg="#fff4d8", font=("Segoe UI", 9)).pack(side="left", padx=10)
+
+        self.metric_labels = {}
+        metrics = (
+            ("Aktivitas", lambda: len(al_to_list(self.project["registry"]["activities"])), "#0f766e", (2, 3, 2, 5, 4, 6)),
+            ("Perangkat", lambda: len(self.project["registry"]["devices"]), "#64748b", (2, 2, 3, 2, 3, 3)),
+            ("File Artefak", lambda: len(self.project["registry"]["files"]), "#059669", (1, 3, 2, 4, 3, 4)),
+            ("Log Analisis", lambda: len(stack_to_list(self.project["analysis_stack"])), "#b7791f", (1, 1, 2, 2, 3, 3)),
+        )
+        metric_row = tk.Frame(main_area, bg=self.APP_BG)
+        metric_row.pack(fill="x", padx=18, pady=9)
+        for label, getter, color, spark_values in metrics:
+            card = tk.Frame(metric_row, bg=self.SURFACE, padx=14, pady=8,
+                            highlightbackground=self.BORDER, highlightthickness=1)
+            card.pack(side="left", fill="x", expand=True, padx=(0, 9))
+            value = tk.Label(card, text=str(getter()), fg=self.INK, bg=self.SURFACE,
+                             font=("Segoe UI", 19, "bold"))
+            value.pack(side="left", anchor="w")
+            tk.Label(card, text=label.upper(), fg=self.MUTED, bg=self.SURFACE,
+                     font=("Segoe UI", 7, "bold")).pack(side="left", anchor="w", padx=(10, 0))
+            spark = tk.Canvas(card, width=78, height=30, bg=self.SURFACE,
+                              highlightthickness=0)
+            spark.pack(side="right", padx=(6, 0))
+            self.draw_sparkline(spark, color, spark_values)
+            self.metric_labels[label] = (value, getter)
+
+        self.workspace = tk.Frame(main_area, bg=self.APP_BG)
+        self.workspace.pack(fill="both", expand=True, padx=18, pady=(2, 14))
+        self.timeline_tab = tk.Frame(self.workspace, bg=self.SURFACE)
+        self.graph_tab = tk.Frame(self.workspace, bg=self.SURFACE)
+        self.bst_tab = tk.Frame(self.workspace, bg=self.SURFACE)
+        self.history_tab = tk.Frame(self.workspace, bg=self.SURFACE)
+        self.pages = {
+            "timeline": self.timeline_tab,
+            "graph": self.graph_tab,
+            "bst": self.bst_tab,
+            "history": self.history_tab,
+        }
+        self.current_page = None
+
+        self.build_timeline_tab()
+        self.build_graph_tab()
+        self.build_bst_tab()
+        self.build_history_tab()
+        self.draw_graph()
+        self.inspect_node(self.selected_node)
+        self.show_page("graph")
+        self.traverse_graph("bfs")
+        root.bind_all("<Control-k>", lambda _event: self.open_command_palette())
+        root.bind_all("<Control-Key-1>", lambda _event: self.show_page("graph"))
+        root.bind_all("<Control-Key-2>", lambda _event: self.show_page("timeline"))
+        root.bind_all("<Control-Key-3>", lambda _event: self.show_page("bst"))
+        root.bind_all("<Control-Key-4>", lambda _event: self.show_page("history"))
+
+    def draw_nav_icon(self, canvas, page_key):
+        stroke = "#b9cad8"
+        if page_key == "graph":
+            canvas.create_line(4, 14, 10, 5, 16, 13, fill=stroke, width=1.5)
+            for x, y in ((4, 14), (10, 5), (16, 13)):
+                canvas.create_oval(x - 2, y - 2, x + 2, y + 2, outline=stroke, width=1.4)
+        elif page_key == "timeline":
+            canvas.create_line(3, 10, 17, 10, fill=stroke, width=1.4)
+            for x in (4, 10, 16):
+                canvas.create_oval(x - 2, 8, x + 2, 12, outline=stroke, width=1.3)
+        elif page_key == "bst":
+            canvas.create_line(10, 4, 5, 10, 15, 10, 3, 16, 7, 16, 13, 16, 17, 16,
+                               fill=stroke, width=1.3)
+            for x, y in ((10, 4), (5, 10), (15, 10), (3, 16), (7, 16), (13, 16), (17, 16)):
+                canvas.create_oval(x - 1.4, y - 1.4, x + 1.4, y + 1.4, fill=self.NAVY, outline=stroke)
+        else:
+            for y in (5, 10, 15):
+                canvas.create_oval(3, y - 1.2, 5.4, y + 1.2, outline=stroke, width=1.2)
+                canvas.create_line(8, y, 17, y, fill=stroke, width=1.3)
+
+    def draw_sparkline(self, canvas, color, values):
+        width, height = 78, 30
+        low, high = min(values), max(values)
+        spread = max(1, high - low)
+        points = []
+        for index, value in enumerate(values):
+            x = 3 + index * (width - 6) / (len(values) - 1)
+            y = height - 4 - ((value - low) / spread) * (height - 9)
+            points.extend((x, y))
+        canvas.create_line(*points, fill=color, width=1.7, smooth=True)
+        canvas.create_oval(points[-2] - 2, points[-1] - 2, points[-2] + 2,
+                           points[-1] + 2, fill=color, outline=color)
+
+    def widget_tree(self, widget):
+        yield widget
+        for child in widget.winfo_children():
+            yield from self.widget_tree(child)
+
+    def toggle_theme(self):
+        if not self.dark_mode:
+            self.light_widget_colors = {}
+            for widget in self.widget_tree(self.root):
+                saved = {}
+                for option in ("bg", "fg", "highlightbackground", "insertbackground",
+                               "selectbackground", "activebackground", "activeforeground"):
+                    if option in widget.keys():
+                        saved[option] = widget.cget(option)
+                self.light_widget_colors[widget] = saved
+            dark_map = {
+                "#F7F7F5": "#111214", "#ffffff": "#191b1f", "#fbfbf9": "#202329",
+                "#273332": "#edf0f3", "#717d7c": "#a3acb7", "#e6e6e2": "#363a42",
+                "#253c39": "#191b1f", "#0f766e": "#0f766e",
+                "#f0f1ee": "#282b30", "#667372": "#a3acb7", "#dce9ff": "#26343b",
+                "#8fa9c1": "#a3acb7", "#2b4058": "#363a42", "#19334f": "#1b1e23",
+                "#a9bbce": "#b2b7c0", "#6be0c3": "#52bca8", "#24445f": "#283a36",
+                "#315b78": "#315248", "#24516b": "#26352f", "#bdcbd8": "#d1d6dc",
+                "#8398ad": "#9098a3", "#fff4d8": "#322c1e", "#956500": "#e7bd60",
+                "#745715": "#d0bd8a", "#e4f5f1": "#172b29", "#087e6b": "#55c5ae",
+                "#e3eaf2": "#2a2d32", "#d2deea": "#34383f", "#173d52": "#25594d",
+                "#24516b": "#26352f", "#d7e2ea": "#d7e2ea", "#ffffff": "#191b1f",
+                "#e1ece9": "#e1e5e9", "#42d7bd": "#52bca8",
+                "#fff0ed": "#351f1d", "#b42318": "#ff8c82",
+            }
+            for widget, saved in self.light_widget_colors.items():
+                updates = {
+                    option: dark_map[value]
+                    for option, value in saved.items()
+                    if value in dark_map
+                }
+                if updates:
+                    widget.configure(**updates)
+            self.dark_mode = True
+            self.APP_BG = "#111214"
+            self.SURFACE = "#191b1f"
+            self.SURFACE_SOFT = "#202329"
+            self.INK = "#edf0f3"
+            self.MUTED = "#a3acb7"
+            self.BORDER = "#363a42"
+            self.NAVY = "#191b1f"
+            self.BLUE = "#0f766e"
+            self.TEAL = "#0f766e"
+        else:
+            for widget, saved in self.light_widget_colors.items():
+                if widget.winfo_exists() and saved:
+                    widget.configure(**saved)
+            self.dark_mode = False
+            self.APP_BG = "#F7F7F5"
+            self.SURFACE = "#ffffff"
+            self.SURFACE_SOFT = "#fbfbf9"
+            self.INK = "#273332"
+            self.MUTED = "#717d7c"
+            self.BORDER = "#e6e6e2"
+            self.NAVY = "#253c39"
+            self.BLUE = "#0f766e"
+            self.TEAL = "#0f766e"
+        self.root.configure(bg=self.APP_BG)
+        self.theme_button.configure(text="Use light theme" if self.dark_mode else "Use dark theme")
+        self.style.configure("Treeview", background=self.SURFACE,
+                             fieldbackground=self.SURFACE, foreground=self.INK)
+        self.style.configure("Treeview.Heading", background=self.SURFACE_SOFT,
+                             foreground=self.MUTED)
+        self.style.map("Treeview", background=[("selected", self.SURFACE_SOFT)],
+                       foreground=[("selected", self.INK)])
+        self.style.configure("TCombobox", fieldbackground=self.SURFACE,
+                             background=self.SURFACE, foreground=self.INK,
+                             arrowcolor=self.BLUE)
+        self.style.configure("TCombobox", focuscolor=self.TEAL)
+        self.refresh_inspector()
+        self.refresh_timeline()
+        self.refresh_history()
+        for preview, kind in getattr(self, "preview_canvases", []):
+            self.draw_preview_thumbnail(preview, kind)
+        self.draw_graph()
+        self.show_page("graph" if self.current_page is self.graph_tab else
+                       next(key for key, page in self.pages.items() if page is self.current_page))
+
+    def open_command_palette(self):
+        popup = tk.Toplevel(self.root)
+        popup.title("Search and commands")
+        popup.transient(self.root)
+        popup.geometry("480x330")
+        popup.configure(bg=self.SURFACE)
+        popup.grab_set()
+        tk.Label(popup, text="Search views and actions", bg=self.SURFACE,
+                 fg=self.INK, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=18, pady=(16, 8))
+        query_var = tk.StringVar()
+        entry = tk.Entry(popup, textvariable=query_var, bg=self.SURFACE_SOFT,
+                         fg=self.INK, insertbackground=self.BLUE, relief="flat",
+                         highlightthickness=1, highlightbackground=self.BORDER,
+                         highlightcolor=self.TEAL)
+        entry.pack(fill="x", padx=18, ipady=8)
+        commands = (
+            ("Graph Relasi", lambda: self.show_page("graph")),
+            ("Timeline", lambda: self.show_page("timeline")),
+            ("Indeks Waktu", lambda: self.show_page("bst")),
+            ("Jejak Analisis", lambda: self.show_page("history")),
+            ("Tambah Relasi", self.open_relation_popover),
+            ("Ganti Tema", self.toggle_theme),
+        )
+        listing = tk.Listbox(popup, bg=self.SURFACE, fg=self.INK,
+                             selectbackground="#dce9ff", relief="flat",
+                             highlightthickness=0, font=("Segoe UI", 10))
+        listing.pack(fill="both", expand=True, padx=18, pady=10)
+
+        def refresh(_event=None):
+            term = query_var.get().lower()
+            listing.delete(0, "end")
+            for label, _action in commands:
+                if term in label.lower():
+                    listing.insert("end", label)
+
+        def run_selected(_event=None):
+            selected = listing.curselection()
+            if not selected:
+                return
+            name = listing.get(selected[0])
+            action = dict(commands)[name]
+            popup.destroy()
+            action()
+
+        listing.bind("<Double-Button-1>", run_selected)
+        listing.bind("<Return>", run_selected)
+        entry.bind("<KeyRelease>", refresh)
+        refresh()
+        entry.focus_set()
+
+    def open_component_sheet(self):
+        popup = tk.Toplevel(self.root)
+        popup.title("Design components and tokens")
+        popup.transient(self.root)
+        popup.geometry("720x640")
+        popup.configure(bg=self.APP_BG)
+        tk.Label(popup, text="Component sheet", bg=self.APP_BG, fg=self.INK,
+                 font=("Segoe UI", 18, "bold")).pack(anchor="w", padx=22, pady=(18, 3))
+        tk.Label(popup, text="Core interaction states and design tokens",
+                 bg=self.APP_BG, fg=self.MUTED, font=("Segoe UI", 9)).pack(
+                     anchor="w", padx=22, pady=(0, 14))
+        sample = tk.Frame(popup, bg=self.SURFACE, highlightbackground=self.BORDER,
+                          highlightthickness=1)
+        sample.pack(fill="x", padx=22, pady=(0, 14))
+        tk.Button(sample, text="Primary action", bg=self.TEAL, fg="white",
+                  relief="flat", padx=14, pady=7).pack(side="left", padx=14, pady=14)
+        tk.Button(sample, text="Secondary", bg=self.SURFACE_SOFT, fg=self.INK,
+                  relief="flat", padx=14, pady=7).pack(side="left", padx=5)
+        segmented = tk.Frame(sample, bg="#e9eff6", padx=2, pady=2)
+        segmented.pack(side="left", padx=10)
+        tk.Label(segmented, text="BFS", bg=self.TEAL, fg="#ffffff",
+                 padx=9, pady=5, font=("Segoe UI", 8, "bold")).pack(side="left")
+        tk.Label(segmented, text="DFS", bg="#e9eff6", fg=self.MUTED,
+                 padx=9, pady=5, font=("Segoe UI", 8, "bold")).pack(side="left")
+        ttk.Combobox(sample, values=("D01", "E01", "F01"), state="readonly",
+                     width=12).pack(side="left", padx=12)
+        tk.Label(sample, text="SIMULATION", bg="#fff4d8", fg="#956500",
+                 padx=9, pady=5, font=("Segoe UI", 8, "bold")).pack(side="right", padx=14)
+        focus_input = tk.Entry(
+            popup,
+            bg=self.SURFACE,
+            fg=self.INK,
+            insertbackground=self.TEAL,
+            relief="flat",
+            highlightthickness=2,
+            highlightbackground=self.BORDER,
+            highlightcolor=self.TEAL,
+        )
+        focus_input.insert(0, "Focused input state")
+        focus_input.pack(fill="x", padx=22, pady=(0, 12), ipady=6)
+
+        node_row = tk.Frame(popup, bg=self.APP_BG)
+        node_row.pack(fill="x", padx=22)
+        for name, color in (("Account", "#7163a8"), ("Activity", "#a66b19"),
+                            ("Device", "#526d88"), ("File", "#397a59")):
+            tk.Label(node_row, text=f"●  {name}", bg=self.SURFACE, fg=color,
+                     padx=12, pady=8).pack(side="left", padx=(0, 8))
+
+        skeleton = tk.Frame(popup, bg=self.SURFACE, highlightbackground=self.BORDER,
+                            highlightthickness=1, padx=14, pady=10)
+        skeleton.pack(fill="x", padx=22, pady=(12, 0))
+        tk.Label(skeleton, text="GRAPH LOADING STATE", bg=self.SURFACE,
+                 fg=self.MUTED, font=("Segoe UI", 7, "bold")).pack(anchor="w", pady=(0, 7))
+        skeleton_canvas = tk.Canvas(skeleton, height=28, bg=self.SURFACE,
+                                    highlightthickness=0)
+        skeleton_canvas.pack(fill="x")
+        skeleton_canvas.create_rectangle(8, 8, 190, 19, fill=self.SURFACE_SOFT, outline="")
+        skeleton_canvas.create_rectangle(210, 8, 390, 19, fill=self.SURFACE_SOFT, outline="")
+        skeleton_canvas.create_rectangle(415, 8, 600, 19, fill=self.SURFACE_SOFT, outline="")
+
+        toast = tk.Frame(popup, bg="#e4f5f1", padx=12, pady=9)
+        toast.pack(fill="x", padx=22, pady=12)
+        tk.Label(toast, text="Saved", bg="#e4f5f1", fg="#0f766e",
+                 font=("Segoe UI", 9, "bold")).pack(side="left")
+        tk.Label(toast, text="  Relation added to the simulation graph.",
+                 bg="#e4f5f1", fg="#426a63", font=("Segoe UI", 9)).pack(side="left")
+
+        tokens = tk.Frame(popup, bg=self.SURFACE, highlightbackground=self.BORDER,
+                          highlightthickness=1, padx=14, pady=12)
+        tokens.pack(fill="both", expand=True, padx=22, pady=(0, 20))
+        tk.Label(tokens, text="DESIGN TOKENS", bg=self.SURFACE, fg=self.INK,
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        token_text = (
+            "Colors   Canvas #F7F7F5  ·  Surface #FFFFFF  ·  Ink #273332  ·  Teal #0F766E\n"
+            "Spacing  4 / 8 / 12 / 16 / 24 / 32 px\n"
+            "Type      11 / 13 / 16 / 20 / 28 px  ·  UI: Segoe UI  ·  IDs: Consolas\n"
+            "Radius    8 px inputs  ·  12 px cards  ·  pill badges"
+        )
+        tk.Label(tokens, text=token_text, bg=self.SURFACE, fg=self.MUTED,
+                 justify="left", font=("Consolas", 9), pady=8).pack(anchor="w")
+
+    def show_page(self, page_key):
+        page = self.pages[page_key]
+        if self.current_page is not None:
+            self.current_page.pack_forget()
+        page.pack(fill="both", expand=True)
+        self.current_page = page
+        names = {
+            "graph": "Graf Relasi",
+            "timeline": "Timeline",
+            "bst": "Indeks Waktu",
+            "history": "Jejak Analisis",
+        }
+        self.breadcrumb_label.configure(text=f"Simulasi   /   {names[page_key]}")
+        for key, (item, icon, label, shortcut) in self.nav_items.items():
+            active = key == page_key
+            background = ("#26352f" if self.dark_mode else "#e4f5f1") if active else self.NAVY
+            item.configure(
+                bg=background,
+            )
+            icon.configure(bg=background)
+            label.configure(
+                bg=background,
+                fg=("#b1ded2" if self.dark_mode else self.TEAL) if active else "#bdcbd8",
+            )
+            shortcut.configure(
+                bg=background,
+                fg=("#b1ded2" if self.dark_mode else "#0f766e") if active else "#8398ad",
+            )
+
+    def update_metrics(self):
+        for _label, (value_label, getter) in self.metric_labels.items():
+            value_label.configure(text=str(getter()))
+
+    def build_timeline_tab(self):
+        title = tk.Frame(self.timeline_tab, bg=self.SURFACE)
+        title.pack(fill="x", padx=18, pady=(16, 8))
+        tk.Label(title, text="Timeline aktivitas", fg=self.INK, bg=self.SURFACE,
+                 font=("Segoe UI", 17, "bold")).pack(side="left")
+        tk.Label(title, text="05 DEC 2026  ·  16 EVENTS", fg=self.MUTED,
+                 bg=self.SURFACE, font=("Consolas", 8)).pack(side="right")
+        toolbar = tk.Frame(self.timeline_tab, bg=self.SURFACE)
+        toolbar.pack(fill="x", padx=18, pady=(0, 8))
+        self.timeline_search = tk.StringVar()
+        search = tk.Entry(toolbar, textvariable=self.timeline_search, width=30,
+                          bg=self.SURFACE_SOFT, fg=self.INK,
+                          insertbackground=self.TEAL, relief="flat",
+                          highlightthickness=1, highlightbackground=self.BORDER,
+                          highlightcolor=self.TEAL)
+        search.pack(side="left", ipady=6)
+        self.timeline_count = tk.Label(toolbar, text="", fg=self.MUTED,
+                                       bg=self.SURFACE, font=("Segoe UI", 8))
+        self.timeline_count.pack(side="right")
+
+        canvas_frame = tk.Frame(self.timeline_tab, bg=self.SURFACE,
+                                highlightbackground=self.BORDER, highlightthickness=1)
+        canvas_frame.pack(fill="both", expand=True, padx=18, pady=(0, 14))
+        self.timeline_canvas = tk.Canvas(
+            canvas_frame,
+            bg=self.SURFACE,
+            highlightthickness=0,
+            scrollregion=(0, 0, 1280, 570),
+        )
+        self.timeline_canvas.pack(fill="both", expand=True)
+        search.bind("<KeyRelease>", lambda _event: self.refresh_timeline())
+        self.timeline_canvas.bind("<B1-Motion>", self.drag_timeline_scrubber)
+        self.timeline_canvas.bind("<Button-1>", self.drag_timeline_scrubber)
+        self.refresh_timeline()
+
+    def refresh_timeline(self):
+        query = self.timeline_search.get().strip().lower()
+        canvas = self.timeline_canvas
+        canvas.delete("all")
+        rows = [
+            (timestamp, activity)
+            for timestamp, activity in project_chronology(self.project)
+            if not query or query in " ".join(str(value).lower() for value in (
+                timestamp,
+                activity["activity_id"],
+                activity["action"],
+                activity["device_id"],
+                activity.get("account_id", ""),
+                activity["description"],
+            ))
+        ]
+        if not rows:
+            self.timeline_count.configure(text="0 RECORDS")
+            canvas.create_text(520, 200, text="Tidak ada event yang cocok dengan pencarian.",
+                               fill=self.MUTED, font=("Segoe UI", 10))
+            return
+
+        start_time = rows[0][0]
+        start_minutes = int(start_time[11:13]) * 60 + int(start_time[14:16])
+        latest_minutes = int(rows[-1][0][11:13]) * 60 + int(rows[-1][0][14:16])
+        x_origin, scale = 150, 4.7
+        timeline_width = x_origin + max(0, latest_minutes - start_minutes) * scale + 100
+        canvas.configure(scrollregion=(0, 0, timeline_width, 540))
+        canvas.create_text(20, 32, text="WAKTU", anchor="w", fill=self.MUTED,
+                           font=("Segoe UI", 8, "bold"))
+        for tick in range(start_minutes - start_minutes % 30, latest_minutes + 1, 30):
+            x = x_origin + (tick - start_minutes) * scale
+            if x < x_origin:
+                continue
+            hour, minute = divmod(tick, 60)
+            canvas.create_line(x, 58, x, 430, fill=self.BORDER, dash=(2, 4))
+            canvas.create_text(x, 42, text=f"{hour:02d}:{minute:02d}", fill=self.MUTED,
+                               font=("Consolas", 8))
+
+        lane_devices = ("D01", "D02", "D03")
+        lane_y = {"D01": 115, "D02": 240, "D03": 365}
+        lane_labels = {"D01": "Laptop Kerja", "D02": "Ponsel Android", "D03": "Flash Drive"}
+        palette = (
+            {"D01": "#24272d", "D02": "#272a30", "D03": "#2a2d32"}
+            if self.dark_mode
+            else {"D01": "#e9eef8", "D02": "#e8f2f6", "D03": "#edf3ee"}
+        )
+        for device in lane_devices:
+            y = lane_y[device]
+            canvas.create_rectangle(8, y - 10, timeline_width - 12, y + 97,
+                                   fill=palette[device], outline="")
+            canvas.create_text(20, y + 10, text=device, fill=self.INK, anchor="w",
+                               font=("Consolas", 9, "bold"))
+            canvas.create_text(20, y + 29, text=lane_labels[device], fill=self.MUTED,
+                               anchor="w", font=("Segoe UI", 7))
+            canvas.create_line(x_origin, y + 51, timeline_width - 20, y + 51,
+                               fill="#c6d0dc", width=1)
+
+        lane_slot = {device: 0 for device in lane_devices}
+        for timestamp, activity in rows:
+            minutes = int(timestamp[11:13]) * 60 + int(timestamp[14:16])
+            x = x_origin + (minutes - start_minutes) * scale
+            device = activity["device_id"]
+            slot = lane_slot[device] % 2
+            lane_slot[device] += 1
+            y = lane_y[device] + 20 + slot * 48
+            fill = "#ffffff" if not self.dark_mode else "#282b30"
+            outline = "#9bb6ae" if activity["action"] in ("transfer", "delete") else "#cbd5df"
+            canvas.create_rectangle(x, y, x + 70, y + 34, fill=fill,
+                                    outline=outline, width=1, tags=("event", activity["activity_id"]))
+            canvas.create_text(x + 5, y + 8, text=activity["activity_id"], anchor="w",
+                               fill=self.TEAL, font=("Consolas", 7, "bold"))
+            canvas.create_text(x + 5, y + 23, text=activity["action"], anchor="w",
+                               fill=self.INK, font=("Segoe UI", 7))
+            canvas.create_line(x, lane_y[device] + 51, x, y + 17,
+                               fill="#b9c5d1", dash=(2, 2))
+
+        canvas.create_text(20, 492, text="SCRUBBER", anchor="w", fill=self.MUTED,
+                           font=("Segoe UI", 8, "bold"))
+        canvas.create_line(x_origin, 492, timeline_width - 20, 492,
+                           fill=self.BORDER, width=4, tags="scrub_track")
+        scrub_x = getattr(self, "scrubber_x", x_origin)
+        scrub_x = min(timeline_width - 20, max(x_origin, scrub_x))
+        self.scrubber_line = canvas.create_line(scrub_x, 58, scrub_x, 492,
+                                                fill=self.TEAL, width=2, tags="scrubber")
+        self.scrubber_knob = canvas.create_oval(scrub_x - 7, 485, scrub_x + 7, 499,
+                                                 fill=self.TEAL, outline=self.SURFACE,
+                                                 width=2, tags="scrubber")
+        self.scrubber_x = scrub_x
+        self.timeline_count.configure(text=f"{len(rows)} EVENTS  ·  DRAG TO SCRUB")
+
+    def drag_timeline_scrubber(self, event):
+        x = self.timeline_canvas.canvasx(event.x)
+        self.scrubber_x = min(1500, max(150, x))
+        self.timeline_canvas.coords(self.scrubber_line, self.scrubber_x, 58,
+                                    self.scrubber_x, 492)
+        self.timeline_canvas.coords(self.scrubber_knob, self.scrubber_x - 7, 485,
+                                    self.scrubber_x + 7, 499)
+
+    def graph_vertices(self):
+        return list(self.project["graph"]["adj"])
+
+    def build_graph_tab(self):
+        title = tk.Frame(self.graph_tab, bg=self.SURFACE)
+        title.pack(fill="x", padx=18, pady=(12, 7))
+        tk.Label(title, text="Relasi artefak", fg=self.INK, bg=self.SURFACE,
+                 font=("Segoe UI", 17, "bold")).pack(side="left")
+        for text, color in (
+            ("Akun", "#7163a8"), ("Aktivitas", "#a66b19"),
+            ("Perangkat", "#526d88"), ("File", "#397a59"),
+        ):
+            tk.Label(title, text=f"● {text}", fg=color, bg=self.SURFACE,
+                     font=("Segoe UI", 8)).pack(side="right", padx=(12, 0))
+
+        toolbar = tk.Frame(self.graph_tab, bg=self.SURFACE_SOFT,
+                           highlightbackground=self.BORDER, highlightthickness=1)
+        toolbar.pack(fill="x", padx=18, pady=(0, 10))
+        vertices = self.graph_vertices()
+        self.start_var = tk.StringVar(value="D01")
+        self.target_var = tk.StringVar(value="F01")
+        tk.Label(toolbar, text="Dari", bg=self.SURFACE_SOFT, fg=self.MUTED,
+                 font=("Segoe UI", 8)).pack(side="left", padx=(12, 5))
+        self.start_combo = ttk.Combobox(toolbar, textvariable=self.start_var,
+                                        values=vertices, width=10)
+        self.start_combo.pack(side="left", pady=7)
+        tk.Label(toolbar, text="Ke", bg=self.SURFACE_SOFT, fg=self.MUTED,
+                 font=("Segoe UI", 8)).pack(side="left", padx=(8, 5))
+        self.target_combo = ttk.Combobox(toolbar, textvariable=self.target_var,
+                                         values=[""] + vertices, width=10)
+        self.target_combo.pack(side="left", pady=7)
+        mode_control = tk.Frame(toolbar, bg=self.SURFACE_SOFT, padx=2, pady=2)
+        mode_control.pack(side="left", padx=12)
+        self.bfs_button = tk.Button(
+            mode_control, text="BFS", command=lambda: self.traverse_graph("bfs"),
+            bg=self.TEAL, fg="#ffffff", activebackground=self.TEAL,
+            relief="flat", padx=10, pady=4, font=("Segoe UI", 8, "bold"),
+            cursor="hand2",
+        )
+        self.bfs_button.pack(side="left")
+        self.dfs_button = tk.Button(
+            mode_control, text="DFS", command=lambda: self.traverse_graph("dfs"),
+            bg=self.SURFACE_SOFT, fg=self.MUTED, activebackground=self.SURFACE_SOFT,
+            relief="flat", padx=10, pady=4, font=("Segoe UI", 8, "bold"),
+            cursor="hand2",
+        )
+        self.dfs_button.pack(side="left")
+        tk.Button(toolbar, text="Reset", command=self.reset_graph,
+                  bg=self.SURFACE, fg=self.INK, relief="flat",
+                  font=("Segoe UI", 8), padx=10, pady=6,
+                  cursor="hand2").pack(side="left")
+        tk.Button(toolbar, text="+ Relasi", command=self.open_relation_popover,
+                  bg=self.TEAL, fg="#ffffff", activebackground="#0b625c",
+                  relief="flat", font=("Segoe UI", 8, "bold"),
+                  padx=11, pady=6, cursor="hand2").pack(side="right", padx=8)
+        self.route_label = tk.Label(
+            toolbar,
+            text="Jalur terpendek: D01 → E01 → F01 · 2 lompatan",
+            bg="#e4f5f1",
+            fg="#0f766e",
+            font=("Consolas", 8, "bold"),
+            padx=10,
+            pady=7,
+        )
+        self.route_label.pack(side="right", padx=6)
+
+        body = tk.Frame(self.graph_tab, bg=self.SURFACE)
+        body.pack(fill="both", expand=True, padx=18, pady=(0, 12))
+        self.graph_area = tk.Frame(body, bg=self.SURFACE,
+                                   highlightbackground=self.BORDER, highlightthickness=1)
+        self.graph_area.pack(side="left", fill="both", expand=True)
+        self.graph_controls = tk.Frame(body, width=320, bg=self.SURFACE,
+                                       highlightbackground=self.BORDER, highlightthickness=1)
+        self.graph_controls.pack(side="right", fill="y", padx=(12, 0))
+        self.graph_controls.pack_propagate(False)
+
+        self.zoom_level = 1.0
+        zoom_tools = tk.Frame(self.graph_area, bg=self.SURFACE)
+        zoom_tools.place(relx=0.98, rely=0.02, anchor="ne")
+        for text, callback in (("−", lambda: self.zoom_graph(0.8)),
+                               ("+", lambda: self.zoom_graph(1.25)),
+                               ("Fit", self.reset_graph)):
+            tk.Button(zoom_tools, text=text, command=callback,
+                      bg=self.SURFACE, fg=self.INK, relief="flat",
+                      font=("Segoe UI", 9, "bold"), padx=8, pady=4,
+                      cursor="hand2").pack(side="left", padx=2)
+        self.minimap = tk.Canvas(self.graph_area, width=132, height=82,
+                                 bg=self.SURFACE, highlightthickness=1,
+                                 highlightbackground=self.BORDER)
+        self.minimap.place(relx=0.98, rely=0.98, anchor="se")
+        self.refresh_inspector()
+        self.build_view_previews()
+
+    def build_view_previews(self):
+        previews = tk.Frame(self.graph_tab, bg=self.SURFACE)
+        previews.pack(fill="x", padx=18, pady=(0, 10))
+        items = (
+            ("timeline", "Timeline", "16 activity events", "swimlane"),
+            ("bst", "Time Index", "Sorted timestamp records", "index"),
+            ("history", "Analysis Trail", "3 investigation steps", "trail"),
+        )
+        self.preview_canvases = []
+        for key, title, detail, style in items:
+            card = tk.Frame(previews, bg=self.SURFACE,
+                            highlightbackground=self.BORDER, highlightthickness=1,
+                            cursor="hand2")
+            card.pack(side="left", fill="x", expand=True, padx=(0, 9))
+            preview = tk.Canvas(card, width=94, height=58, bg=self.SURFACE_SOFT,
+                                highlightthickness=0)
+            preview.pack(side="left", padx=10, pady=8)
+            self.draw_preview_thumbnail(preview, style)
+            text = tk.Frame(card, bg=self.SURFACE)
+            text.pack(side="left", fill="both", expand=True, pady=10)
+            tk.Label(text, text=title, fg=self.INK, bg=self.SURFACE,
+                     font=("Segoe UI", 9, "bold")).pack(anchor="w")
+            tk.Label(text, text=detail, fg=self.MUTED, bg=self.SURFACE,
+                     font=("Segoe UI", 7)).pack(anchor="w", pady=(3, 0))
+            for widget in (card, preview, text, *text.winfo_children()):
+                widget.bind("<Button-1>", lambda _event, page=key: self.show_page(page))
+            self.preview_canvases.append((preview, style))
+
+    def draw_preview_thumbnail(self, canvas, style):
+        canvas.delete("all")
+        if style == "swimlane":
+            for y in (16, 29, 42):
+                canvas.create_line(5, y, 89, y, fill="#cbd5df")
+            for x, y, color in ((18, 16, "#0f766e"), (38, 29, "#b7791f"),
+                                (57, 16, "#0f766e"), (74, 42, "#64748b")):
+                canvas.create_oval(x - 3, y - 3, x + 3, y + 3,
+                                   fill=color, outline="")
+        elif style == "index":
+            for i, y in enumerate((13, 25, 37, 49)):
+                canvas.create_line(8, y, 86, y, fill="#d9e3ed")
+                canvas.create_text(15, y - 4, text=f"0{i+1}", fill="#64748b",
+                                  font=("Consolas", 6), anchor="w")
+                canvas.create_line(33, y, 78 - i * 5, y, fill="#0f766e", width=2)
+        else:
+            canvas.create_line(18, 8, 18, 51, fill="#cbd5df", width=2)
+            for i, y in enumerate((12, 29, 46)):
+                canvas.create_oval(14, y - 4, 22, y + 4,
+                                   fill="#0f766e" if i == 0 else "#9aa9b8", outline="")
+                canvas.create_line(30, y, 81, y, fill="#aebbc8", width=2)
+
+    def graph_layout(self):
+        adjacency = self.project["graph"]["adj"]
+        groups = (
+            ("ACC", "#7163a8"),
+            ("E", "#a66b19"),
+            ("D", "#526d88"),
+            ("F", "#397a59"),
+        )
+        positions = {}
+        colors = {}
+        for x, (prefix, color) in zip((0.08, 0.37, 0.66, 0.94), groups):
+            ids = sorted(
+                (node for node in adjacency if node.startswith(prefix)),
+                key=lambda node: (len(node), node),
+            )
+            for index, node in enumerate(ids):
+                y = 0.88 - (0.76 * index / max(1, len(ids) - 1))
+                positions[node] = (x, y)
+                colors[node] = color
+        for node in adjacency:
+            if node not in positions:
+                positions[node] = (0.5, 0.5)
+                colors[node] = "#91a2b4"
+        return positions, colors
+
+    def draw_graph(self, highlighted=None):
+        if not hasattr(self, "graph_area"):
+            return
+        if self.animation_job:
+            self.root.after_cancel(self.animation_job)
+            self.animation_job = None
+        self.path_dot = None
+        if self.graph_canvas is not None:
+            widget = self.graph_canvas.get_tk_widget()
+            if widget.winfo_exists():
+                widget.destroy()
+        self.node_positions, node_colors = self.graph_layout()
+        figure = Figure(figsize=(9.0, 6.0), dpi=100, facecolor=self.SURFACE)
+        axis = figure.add_subplot(111)
+        axis.set_facecolor(self.SURFACE)
+        axis.axis("off")
+        adjacency = self.project["graph"]["adj"]
+        shown_edges = set()
+        for source, neighbors in adjacency.items():
+            if source not in self.node_positions:
+                continue
+            x1, y1 = self.node_positions[source]
+            for target, relation in neighbors:
+                if target not in self.node_positions:
+                    continue
+                edge_key = tuple(sorted((source, target)))
+                if edge_key in shown_edges:
+                    continue
+                shown_edges.add(edge_key)
+                x2, y2 = self.node_positions[target]
+                on_route = (
+                    self.active_path is not None
+                    and source in self.active_path
+                    and target in self.active_path
+                    and abs(self.active_path.index(source) - self.active_path.index(target)) == 1
+                )
+                dimmed = self.hovered_node and self.hovered_node not in (source, target)
+                control_offset = ((sum(ord(char) for char in source + target) % 7) - 3) * 0.008
+                middle_x = (x1 + x2) / 2 + control_offset
+                curve = Path(
+                    [(x1, y1), (middle_x, y1), (middle_x, y2), (x2, y2)],
+                    [Path.MOVETO, Path.CURVE4, Path.CURVE4, Path.CURVE4],
+                )
+                axis.add_patch(PathPatch(
+                    curve,
+                    fill=False,
+                    edgecolor="#dc2626" if on_route else ("#e5e7eb" if not self.dark_mode else "#363a42"),
+                    linewidth=2.1 if on_route else 0.85,
+                    alpha=1.0 if on_route else (0.08 if dimmed else 0.9),
+                    zorder=1,
+                ))
+
+        for x, title in ((0.08, "AKUN"), (0.37, "AKTIVITAS"),
+                         (0.66, "PERANGKAT"), (0.94, "ARTEFAK")):
+            axis.axvspan(x - 0.115, x + 0.115, color="#f7f8fa" if not self.dark_mode else "#202329",
+                         zorder=0, alpha=0.65)
+            axis.text(x, 0.99, title, ha="center", va="top",
+                      color=self.MUTED, fontsize=8, fontweight="bold")
+        for node, (x, y) in self.node_positions.items():
+            color = node_colors[node]
+            is_highlighted = highlighted and node in highlighted
+            edge_color = (
+                "#dc2626" if self.active_path and node in self.active_path
+                else (self.TEAL if is_highlighted else self.SURFACE)
+            )
+            if node == self.selected_node:
+                edge_color = self.TEAL
+            if self.hovered_node and node != self.hovered_node and not (
+                set(target for target, _ in adjacency.get(self.hovered_node, [])) & {node}
+            ):
+                alpha = 0.32
+            else:
+                alpha = 1.0
+            marker = axis.scatter(
+                [x], [y], s=420 if node in ("ACC01", "D01", "F01") else 340,
+                color=color, edgecolors=edge_color,
+                linewidths=2.3 if node == self.selected_node else 1.5,
+                alpha=alpha, zorder=3, picker=True,
+            )
+            marker._forensic_node = node
+            axis.text(x, y, node, ha="center", va="center", fontsize=8,
+                      color="#ffffff", fontweight="bold", zorder=4, alpha=alpha)
+        padding = max(0.5, 1 / max(0.55, self.zoom_level))
+        axis.set_xlim(-0.02 + (1 - padding) / 2, 1.02 - (1 - padding) / 2)
+        axis.set_ylim(-0.04 + (1 - padding) / 2, 1.04 - (1 - padding) / 2)
+        figure.tight_layout(pad=0.6)
+        self.graph_figure = figure
+        self.graph_canvas = FigureCanvasTkAgg(figure, master=self.graph_area)
+        self.graph_canvas.mpl_connect("pick_event", self.on_graph_pick)
+        self.graph_canvas.mpl_connect("motion_notify_event", self.on_graph_hover)
+        self.graph_canvas.draw()
+        self.graph_canvas.get_tk_widget().pack(fill="both", expand=True)
+        self.draw_minimap()
+        if self.active_path and len(self.active_path) > 1:
+            self.start_path_animation()
+
+    def draw_minimap(self):
+        if not hasattr(self, "minimap"):
+            return
+        self.minimap.delete("all")
+        width, height = 132, 82
+        self.minimap.create_rectangle(1, 1, width - 1, height - 1,
+                                      outline=self.BORDER, fill=self.SURFACE)
+        for node, (x, y) in self.node_positions.items():
+            cx, cy = 7 + x * (width - 14), 8 + (1 - y) * (height - 16)
+            self.minimap.create_oval(cx - 2, cy - 2, cx + 2, cy + 2,
+                                     fill="#dc2626" if self.active_path and node in self.active_path
+                                     else "#0f766e", outline="")
+
+    def zoom_graph(self, factor):
+        self.zoom_level = min(2.2, max(0.7, self.zoom_level * factor))
+        self.draw_graph(highlighted=set(self.active_path or []))
+
+    def on_graph_hover(self, event):
+        if event.inaxes is None:
+            if self.hovered_node is not None:
+                self.hovered_node = None
+                self.draw_graph(highlighted=set(self.active_path or []))
+            return
+        if event.xdata is None or event.ydata is None:
+            return
+        nearest = None
+        nearest_distance = 0.04
+        for node, (x, y) in self.node_positions.items():
+            distance = ((event.xdata - x) ** 2 + (event.ydata - y) ** 2) ** 0.5
+            if distance < nearest_distance:
+                nearest, nearest_distance = node, distance
+        if nearest != self.hovered_node:
+            self.hovered_node = nearest
+            self.draw_graph(highlighted=set(self.active_path or []))
+
+    def start_path_animation(self):
+        if getattr(self, "animation_job", None):
+            self.root.after_cancel(self.animation_job)
+            self.animation_job = None
+        if not self.active_path or len(self.active_path) < 2:
+            return
+        self.animation_step = 0
+
+        def animate():
+            if not self.active_path or len(self.active_path) < 2 or not self.graph_canvas:
+                return
+            edge_index = (self.animation_step // 14) % (len(self.active_path) - 1)
+            progress = (self.animation_step % 14) / 14
+            source = self.active_path[edge_index]
+            target = self.active_path[edge_index + 1]
+            x1, y1 = self.node_positions[source]
+            x2, y2 = self.node_positions[target]
+            offset = ((sum(ord(char) for char in source + target) % 7) - 3) * 0.008
+            mx = (x1 + x2) / 2 + offset
+            t = progress
+            inverse = 1 - t
+            x = inverse ** 3 * x1 + 3 * inverse ** 2 * t * mx + 3 * inverse * t ** 2 * mx + t ** 3 * x2
+            y = inverse ** 3 * y1 + 3 * inverse ** 2 * t * y1 + 3 * inverse * t ** 2 * y2 + t ** 3 * y2
+            if self.path_dot is not None:
+                self.path_dot.remove()
+            self.path_dot = self.graph_figure.axes[0].scatter(
+                [x], [y], s=28, color="#dc2626", edgecolors="#ffffff",
+                linewidths=1, zorder=5,
+            )
+            self.graph_canvas.draw_idle()
+            self.animation_step += 1
+            self.animation_job = self.root.after(70, animate)
+
+        animate()
+
+    def on_graph_pick(self, event):
+        node = getattr(event.artist, "_forensic_node", None)
+        if node is None:
+            return
+        self.select_node(node)
+
+    def inspect_node(self, node):
+        self.selected_node = node
+        self.refresh_inspector()
+
+    def select_node(self, node):
+        self.inspect_node(node)
+        self.draw_graph(highlighted=set(self.active_path or []))
+
+    def refresh_inspector(self):
+        for child in self.graph_controls.winfo_children():
+            child.destroy()
+        self.graph_controls.configure(bg=self.SURFACE)
+        if not self.selected_node:
+            empty = tk.Frame(self.graph_controls, bg=self.SURFACE)
+            empty.pack(fill="both", expand=True, padx=22, pady=24)
+            tk.Label(empty, text="NODE INSPECTOR", fg=self.MUTED, bg=self.SURFACE,
+                     font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(8, 22))
+            tk.Label(empty, text="Select a node", fg=self.INK, bg=self.SURFACE,
+                     font=("Segoe UI", 13, "bold")).pack(anchor="w")
+            tk.Label(
+                empty,
+                text="Click any node on the graph to view its metadata and connected artifacts.",
+                fg=self.MUTED,
+                bg=self.SURFACE,
+                font=("Segoe UI", 9),
+                wraplength=250,
+                justify="left",
+            ).pack(anchor="w", pady=(6, 0))
+            return
+
+        node = self.selected_node
+        registry = self.project["registry"]
+        details = []
+        if node in registry["devices"]:
+            item = registry["devices"][node]
+            kind = "PERANGKAT"
+            details = [("Nama", item["name"]), ("Tipe", item["device_type"]), ("Pemilik", item["owner"])]
+        elif node in registry["files"]:
+            item = registry["files"][node]
+            kind = "ARTEFAK FILE"
+            details = [("Nama", item["name"]), ("Perangkat", item["device_id"]),
+                       ("Ukuran", f"{item['size_kb']} KB")]
+        elif registry_get_activity(registry, node) is not None:
+            item = registry_get_activity(registry, node)
+            kind = "AKTIVITAS"
+            details = [("Waktu", item["timestamp"]), ("Aksi", item["action"]),
+                       ("Perangkat", item["device_id"]),
+                       ("File", ", ".join(item["file_ids"]) or "-")]
+        elif node in self.project["accounts"]:
+            item = self.project["accounts"][node]
+            kind = "AKUN"
+            details = [("Nama", item["name"]), ("Pemilik", item["owner"])]
+        else:
+            kind = "NODE"
+            details = []
+
+        header = tk.Frame(self.graph_controls, bg=self.SURFACE)
+        header.pack(fill="x", padx=18, pady=(18, 12))
+        tk.Label(header, text=kind, fg=self.TEAL, bg="#e4f5f1",
+                 font=("Segoe UI", 7, "bold"), padx=8, pady=4).pack(anchor="w")
+        tk.Label(header, text=node, fg=self.INK, bg=self.SURFACE,
+                 font=("Consolas", 20, "bold")).pack(anchor="w", pady=(8, 0))
+        tk.Label(header, text="SIMULATION NODE", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 7, "bold")).pack(anchor="w", pady=(2, 0))
+        tk.Frame(self.graph_controls, bg=self.BORDER, height=1).pack(fill="x", padx=18, pady=4)
+        tk.Label(self.graph_controls, text="METADATA", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=18, pady=(8, 5))
+        for key, value in details:
+            row = tk.Frame(self.graph_controls, bg=self.SURFACE)
+            row.pack(fill="x", padx=18, pady=4)
+            tk.Label(row, text=key, fg=self.MUTED, bg=self.SURFACE,
+                     font=("Segoe UI", 8)).pack(side="left")
+            tk.Label(row, text=value, fg=self.INK, bg=self.SURFACE,
+                     font=("Consolas", 8)).pack(side="right")
+
+        neighbors = project_related(self.project, node) or []
+        connected = tk.Frame(self.graph_controls, bg=self.SURFACE)
+        connected.pack(fill="both", expand=True, padx=18, pady=(12, 0))
+        tk.Label(connected, text=f"CONNECTED NODES  ·  {len(neighbors)}",
+                 fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(0, 7))
+        for target, relation in neighbors:
+            chip = tk.Button(
+                connected,
+                text=f"{target}    {relation}",
+                command=lambda target_id=target: self.select_node(target_id),
+                anchor="w",
+                bg=self.SURFACE_SOFT,
+                fg=self.INK,
+                activebackground="#e4f5f1",
+                relief="flat",
+                font=("Segoe UI", 8),
+                padx=9,
+                pady=6,
+                cursor="hand2",
+            )
+            chip.pack(fill="x", pady=2)
+        tk.Button(
+            self.graph_controls,
+            text="+  Tambah relasi",
+            command=self.open_relation_popover,
+            bg=self.TEAL,
+            fg="#ffffff",
+            activebackground="#0b625c",
+            relief="flat",
+            font=("Segoe UI", 9, "bold"),
+            pady=9,
+            cursor="hand2",
+        ).pack(fill="x", padx=18, pady=16)
+
+    def path_bfs(self, source, target):
+        adjacency = self.project["graph"]["adj"]
+        pending = deque([(source, [source])])
+        visited = {source}
+        while pending:
+            node, path = pending.popleft()
+            if node == target:
+                return path
+            for neighbor, _relation in adjacency.get(node, []):
+                if neighbor not in visited:
+                    visited.add(neighbor)
+                    pending.append((neighbor, path + [neighbor]))
+        return None
+
+    def traverse_graph(self, mode):
+        source = self.start_var.get().strip()
+        target = self.target_var.get().strip()
+        if source not in self.project["graph"]["adj"]:
+            self.show_path_warning(f"Node awal '{source}' tidak ditemukan. Pilih node dari daftar.")
+            return
+        if mode == "bfs" and target:
+            if target not in self.project["graph"]["adj"]:
+                self.show_path_warning(f"Node tujuan '{target}' tidak ditemukan. Periksa pilihan node.")
+                return
+            path = self.path_bfs(source, target)
+            if path is None:
+                self.show_path_warning(
+                    f"Tidak ada jalur {source} → {target}. Coba node tujuan lain atau reset pencarian."
+                )
+                return
+            self.active_path = path
+            self.route_label.configure(
+                text=f"Jalur terpendek: {' → '.join(path)} · {len(path) - 1} lompatan",
+                fg="#b42318",
+                bg="#fff0ed",
+            )
+            self.set_traversal_mode(mode)
+            self.draw_graph(highlighted=set(path))
+            return
+        visited = project_traverse(self.project, source, mode)
+        self.active_path = []
+        self.route_label.configure(
+            text=f"Jejak {mode.upper()}: " + " → ".join(visited[:8])
+            + (f"  … +{len(visited) - 8} simpul" if len(visited) > 8 else ""),
+            fg=self.TEAL,
+            bg="#e4f5f1",
+        )
+        self.set_traversal_mode(mode)
+        self.draw_graph(highlighted=set(visited))
+
+    def set_traversal_mode(self, mode):
+        active_bg = self.TEAL
+        inactive_bg = self.SURFACE_SOFT
+        self.bfs_button.configure(
+            bg=active_bg if mode == "bfs" else inactive_bg,
+            fg="#ffffff" if mode == "bfs" else self.MUTED,
+        )
+        self.dfs_button.configure(
+            bg=active_bg if mode == "dfs" else inactive_bg,
+            fg="#ffffff" if mode == "dfs" else self.MUTED,
+        )
+
+    def show_path_warning(self, message):
+        self.route_label.configure(text=f"PATH NOT FOUND  ·  {message}",
+                                   fg="#b42318", bg="#fff0ed")
+
+    def reset_graph(self):
+        self.active_path = []
+        self.zoom_level = 1.0
+        self.route_label.configure(
+            text="Pilih node awal dan tujuan untuk mencari jalur.",
+            fg=self.TEAL,
+            bg="#e4f5f1",
+        )
+        self.selected_node = None
+        self.refresh_inspector()
+        self.draw_graph()
+
+    def open_relation_popover(self):
+        popup = tk.Toplevel(self.root)
+        popup.title("Tambah relasi simulasi")
+        popup.transient(self.root)
+        popup.geometry("330x280")
+        popup.configure(bg=self.SURFACE)
+        popup.grab_set()
+        tk.Label(popup, text="Tambah relasi", fg=self.INK, bg=self.SURFACE,
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=18, pady=(16, 3))
+        tk.Label(popup, text="Buat koneksi baru pada graph simulasi.",
+                 fg=self.MUTED, bg=self.SURFACE, font=("Segoe UI", 8)).pack(
+                     anchor="w", padx=18, pady=(0, 12))
+        vertices = self.graph_vertices()
+        left_var = tk.StringVar(value=self.selected_node or (vertices[0] if vertices else ""))
+        right_var = tk.StringVar(value=self.target_var.get() or (vertices[-1] if vertices else ""))
+        label_var = tk.StringVar(value="related to")
+        tk.Label(popup, text="Node A", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8)).pack(anchor="w", padx=18)
+        ttk.Combobox(popup, textvariable=left_var, values=vertices,
+                     state="readonly").pack(fill="x", padx=18, pady=(3, 10))
+        tk.Label(popup, text="Node B", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8)).pack(anchor="w", padx=18)
+        ttk.Combobox(popup, textvariable=right_var, values=vertices,
+                     state="readonly").pack(fill="x", padx=18, pady=(3, 10))
+        tk.Label(popup, text="Label relasi", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8)).pack(anchor="w", padx=18)
+        tk.Entry(popup, textvariable=label_var, bg=self.SURFACE_SOFT, fg=self.INK,
+                 insertbackground=self.TEAL, relief="flat", highlightthickness=1,
+                 highlightbackground=self.BORDER, highlightcolor=self.TEAL).pack(
+                     fill="x", padx=18, pady=(3, 12), ipady=5)
+        message = tk.Label(popup, text="", bg=self.SURFACE, fg="#b42318",
+                           font=("Segoe UI", 8))
+        message.pack(anchor="w", padx=18)
+        tk.Button(
+            popup,
+            text="Tambahkan koneksi",
+            command=lambda: self.add_manual_relation(
+                left_var.get(), right_var.get(), label_var.get(), popup, message
+            ),
+            bg=self.TEAL,
+            fg="#ffffff",
+            activebackground="#0b625c",
+            relief="flat",
+            font=("Segoe UI", 9, "bold"),
+            pady=8,
+            cursor="hand2",
+        ).pack(fill="x", padx=18, pady=(4, 14))
+
+    def add_manual_relation(self, left, right, label, popup=None, message=None):
+        label = label.strip()
+        if not left or not right or left == right or not label:
+            if message:
+                message.configure(text="Pilih dua node berbeda dan isi label relasi.")
+            else:
+                self.show_path_warning("Pilih dua node berbeda dan isi label relasi.")
+            return
+        existing = (right, label) in self.project["graph"]["adj"].get(left, [])
+        if existing:
+            if message:
+                message.configure(text="Relasi ini sudah ada.")
+            return
+        graph_add_relation(self.project["graph"], left, right, label)
+        self.project["manual_relations"].append((left, right, label))
+        stack_push(self.project["analysis_stack"], f"Relasi manual: {left} —{label}→ {right}")
+        if popup:
+            popup.destroy()
+        self.route_label.configure(
+            text=f"Relasi ditambahkan: {left} —{label}→ {right}",
+            fg=self.TEAL,
+            bg="#e4f5f1",
+        )
+        self.update_metrics()
+        self.refresh_history()
+        self.refresh_inspector()
+        self.draw_graph(highlighted=set(self.active_path or []))
+
+    def build_bst_tab(self):
+        tk.Label(
+            self.bst_tab,
+            text="Indeks waktu",
+            fg=self.INK,
+            bg=self.SURFACE,
+            font=("Segoe UI", 16, "bold"),
+        ).pack(anchor="w", padx=18, pady=(16, 2))
+        tk.Label(
+            self.bst_tab,
+            text="Urut berdasarkan timestamp · klik header kolom untuk mengurutkan",
+            fg=self.MUTED,
+            bg=self.SURFACE,
+            font=("Segoe UI", 9),
+        ).pack(anchor="w", padx=18, pady=(0, 12))
+        frame = tk.Frame(self.bst_tab, bg=self.SURFACE,
+                         highlightbackground=self.BORDER, highlightthickness=1)
+        frame.pack(fill="both", expand=True, padx=18, pady=(0, 14))
+        tree = ttk.Treeview(frame, columns=("time", "id", "action", "device", "files"),
+                            show="headings")
+        self.bst_tree = tree
+        for key, title, width in (
+            ("time", "TIMESTAMP", 190),
+            ("id", "ACTIVITY ID", 130),
+            ("action", "ACTION", 150),
+            ("device", "DEVICE", 130),
+            ("files", "FILES", 220),
+        ):
+            tree.heading(
+                key,
+                text=title,
+                command=lambda column=key: self.sort_tree_column(tree, column, False),
+            )
+            tree.column(key, width=width, anchor="w")
+        tree.pack(side="left", fill="both", expand=True)
+        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        scrollbar.pack(side="right", fill="y")
+        tree.configure(yscrollcommand=scrollbar.set)
+        for index, (timestamp, activity) in enumerate(project_chronology(self.project)):
+            tree.insert(
+                "", "end",
+                values=(timestamp, activity["activity_id"], activity["action"],
+                        activity["device_id"], ", ".join(activity["file_ids"]) or "-"),
+                tags=("even" if index % 2 == 0 else "odd",),
+            )
+        tree.tag_configure("odd", background=self.SURFACE_SOFT)
+        tree.tag_configure("even", background=self.SURFACE)
+
+    def sort_tree_column(self, tree, column, reverse):
+        data = [(tree.set(item, column), item) for item in tree.get_children("")]
+        data.sort(reverse=reverse)
+        for index, (_value, item) in enumerate(data):
+            tree.move(item, "", index)
+            tree.item(item, tags=("even" if index % 2 == 0 else "odd",))
+        tree.heading(column, command=lambda: self.sort_tree_column(tree, column, not reverse))
+
+    def build_history_tab(self):
+        tk.Label(
+            self.history_tab,
+            text="Jejak investigasi",
+            fg=self.INK,
+            bg=self.SURFACE,
+            font=("Segoe UI", 16, "bold"),
+        ).pack(anchor="w", padx=18, pady=(16, 2))
+        tk.Label(
+            self.history_tab,
+            text="Urutan langkah analisis · terbaru ditandai",
+            fg=self.MUTED,
+            bg=self.SURFACE,
+            font=("Segoe UI", 9),
+        ).pack(anchor="w", padx=18, pady=(0, 12))
+        self.history_container = tk.Frame(
+            self.history_tab,
+            bg=self.SURFACE,
+            highlightthickness=1,
+            highlightbackground=self.BORDER,
+        )
+        self.history_container.pack(fill="both", expand=True, padx=18, pady=(0, 14))
+        self.refresh_history()
+
+    def refresh_history(self):
+        if not hasattr(self, "history_container"):
+            return
+        for child in self.history_container.winfo_children():
+            child.destroy()
+        notes = stack_to_list(self.project["analysis_stack"])
+        chronology = project_chronology(self.project)
+        for index, item in enumerate(notes):
+            row = tk.Frame(
+                self.history_container,
+                bg=("#172b29" if self.dark_mode else "#e4f5f1")
+                if index == 0 else self.SURFACE,
+                padx=16,
+                pady=12,
+            )
+            row.pack(fill="x", padx=12, pady=(12 if index == 0 else 0, 5))
+            marker = tk.Canvas(row, width=26, height=28,
+                               bg=row.cget("bg"), highlightthickness=0)
+            marker.pack(side="left", padx=(0, 12))
+            if index < len(notes) - 1:
+                marker.create_line(13, 16, 13, 28, fill=self.BORDER, width=2)
+            marker.create_oval(7, 3, 19, 15,
+                               fill=self.TEAL if index == 0 else "#9aa9b8",
+                               outline="")
+            detail = tk.Frame(row, bg=row.cget("bg"))
+            detail.pack(side="left", fill="x", expand=True)
+            tk.Label(detail, text=item, fg=self.INK, bg=row.cget("bg"),
+                     font=("Segoe UI", 10, "bold" if index == 0 else "normal")).pack(anchor="w")
+            timestamp = chronology[-1 - index][0] if index < len(chronology) else "—"
+            tk.Label(detail, text=f"{timestamp}    ·    Simulation analysis step",
+                     fg=self.MUTED, bg=row.cget("bg"),
+                     font=("Consolas", 8)).pack(anchor="w", pady=(4, 0))
+
+
+def run_gui():
+    root = tk.Tk()
+    ForensicWorkbench(root)
+    root.mainloop()
+
+
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Digital Forensic Timeline Simulator")
+    parser.add_argument("--console", action="store_true", help="jalankan versi teks tanpa GUI")
+    args = parser.parse_args()
+    if args.console:
+        main()
+    else:
+        run_gui()
