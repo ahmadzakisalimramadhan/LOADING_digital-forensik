@@ -1,8 +1,10 @@
 """Entrypoint Digital Forensic Timeline Simulator."""
 
 import argparse
+import csv
 from collections import deque
 import tkinter as tk
+from tkinter import filedialog, messagebox
 from tkinter import ttk
 
 import matplotlib
@@ -736,8 +738,34 @@ class ForensicWorkbench:
         title.pack(fill="x", padx=18, pady=(16, 8))
         tk.Label(title, text="Timeline aktivitas", fg=self.INK, bg=self.SURFACE,
                  font=("Segoe UI", 17, "bold")).pack(side="left")
+        tk.Button(
+            title,
+            text="+ Tambah aktivitas",
+            command=self.open_add_activity,
+            bg=self.TEAL,
+            fg="#ffffff",
+            activebackground="#0b625c",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=12,
+            pady=6,
+            cursor="hand2",
+        ).pack(side="right")
+        tk.Button(
+            title,
+            text="Ekspor CSV",
+            command=self.export_timeline,
+            bg=self.TEAL,
+            fg="#ffffff",
+            activebackground="#0b625c",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=12,
+            pady=6,
+            cursor="hand2",
+        ).pack(side="right")
         tk.Label(title, text="05 DEC 2026  ·  16 EVENTS", fg=self.MUTED,
-                 bg=self.SURFACE, font=("Consolas", 8)).pack(side="right")
+                 bg=self.SURFACE, font=("Consolas", 8)).pack(side="right", padx=(0, 12))
         toolbar = tk.Frame(self.timeline_tab, bg=self.SURFACE)
         toolbar.pack(fill="x", padx=18, pady=(0, 8))
         self.timeline_search = tk.StringVar()
@@ -747,6 +775,35 @@ class ForensicWorkbench:
                           highlightthickness=1, highlightbackground=self.BORDER,
                           highlightcolor=self.TEAL)
         search.pack(side="left", ipady=6)
+        self.timeline_start = tk.StringVar()
+        self.timeline_end = tk.StringVar()
+        tk.Label(toolbar, text="Dari", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8)).pack(side="left", padx=(12, 4))
+        start_entry = tk.Entry(toolbar, textvariable=self.timeline_start, width=17,
+                               bg=self.SURFACE_SOFT, fg=self.INK, relief="flat",
+                               highlightthickness=1, highlightbackground=self.BORDER,
+                               highlightcolor=self.TEAL)
+        start_entry.pack(side="left", ipady=5)
+        tk.Label(toolbar, text="Sampai", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8)).pack(side="left", padx=(8, 4))
+        end_entry = tk.Entry(toolbar, textvariable=self.timeline_end, width=17,
+                             bg=self.SURFACE_SOFT, fg=self.INK, relief="flat",
+                             highlightthickness=1, highlightbackground=self.BORDER,
+                             highlightcolor=self.TEAL)
+        end_entry.pack(side="left", ipady=5)
+        tk.Button(
+            toolbar,
+            text="Reset",
+            command=self.reset_timeline_filters,
+            bg=self.SURFACE_SOFT,
+            fg=self.INK,
+            activebackground=self.BORDER,
+            relief="flat",
+            font=("Segoe UI", 8),
+            padx=8,
+            pady=5,
+            cursor="hand2",
+        ).pack(side="left", padx=(8, 0))
         self.timeline_count = tk.Label(toolbar, text="", fg=self.MUTED,
                                        bg=self.SURFACE, font=("Segoe UI", 8))
         self.timeline_count.pack(side="right")
@@ -762,18 +819,26 @@ class ForensicWorkbench:
         )
         self.timeline_canvas.pack(fill="both", expand=True)
         search.bind("<KeyRelease>", lambda _event: self.refresh_timeline())
+        start_entry.bind("<KeyRelease>", lambda _event: self.refresh_timeline())
+        end_entry.bind("<KeyRelease>", lambda _event: self.refresh_timeline())
         self.timeline_canvas.bind("<B1-Motion>", self.drag_timeline_scrubber)
         self.timeline_canvas.bind("<Button-1>", self.drag_timeline_scrubber)
         self.refresh_timeline()
 
-    def refresh_timeline(self):
+    def get_filtered_timeline(self):
         query = self.timeline_search.get().strip().lower()
-        canvas = self.timeline_canvas
-        canvas.delete("all")
-        rows = [
-            (timestamp, activity)
-            for timestamp, activity in project_chronology(self.project)
-            if not query or query in " ".join(str(value).lower() for value in (
+        start = self.timeline_start.get().strip()
+        end = self.timeline_end.get().strip()
+        if start and not is_valid_timestamp(start):
+            start = ""
+        if end and not is_valid_timestamp(end):
+            end = ""
+        if start and end and start > end:
+            start, end = "", ""
+
+        rows = []
+        for timestamp, activity in project_chronology(self.project):
+            searchable = " ".join(str(value).lower() for value in (
                 timestamp,
                 activity["activity_id"],
                 activity["action"],
@@ -781,7 +846,169 @@ class ForensicWorkbench:
                 activity.get("account_id", ""),
                 activity["description"],
             ))
-        ]
+            if query and query not in searchable:
+                continue
+            if start and timestamp < start:
+                continue
+            if end and timestamp > end:
+                continue
+            rows.append((timestamp, activity))
+        return rows
+
+    def reset_timeline_filters(self):
+        self.timeline_search.set("")
+        self.timeline_start.set("")
+        self.timeline_end.set("")
+        self.refresh_timeline()
+
+    def open_add_activity(self):
+        popup = tk.Toplevel(self.root)
+        popup.title("Tambah aktivitas simulasi")
+        popup.transient(self.root)
+        popup.geometry("420x430")
+        popup.configure(bg=self.SURFACE)
+        popup.grab_set()
+
+        tk.Label(popup, text="Tambah aktivitas", fg=self.INK, bg=self.SURFACE,
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=18, pady=(16, 12))
+
+        timestamp_var = tk.StringVar()
+        device_var = tk.StringVar()
+        action_var = tk.StringVar(value=VALID_ACTIONS[0])
+        description_var = tk.StringVar()
+        devices = list(self.project["registry"]["devices"])
+        files = list(self.project["registry"]["files"])
+
+        tk.Label(popup, text="Timestamp (YYYY-MM-DD HH:MM)", fg=self.MUTED,
+                 bg=self.SURFACE, font=("Segoe UI", 8)).pack(anchor="w", padx=18)
+        tk.Entry(popup, textvariable=timestamp_var, bg=self.SURFACE_SOFT,
+                 fg=self.INK, relief="flat", highlightthickness=1,
+                 highlightbackground=self.BORDER, highlightcolor=self.TEAL).pack(
+                     fill="x", padx=18, pady=(3, 10), ipady=5)
+
+        tk.Label(popup, text="Perangkat", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8)).pack(anchor="w", padx=18)
+        ttk.Combobox(popup, textvariable=device_var, values=devices,
+                     state="readonly").pack(fill="x", padx=18, pady=(3, 10))
+        if devices:
+            device_var.set(devices[0])
+
+        tk.Label(popup, text="Aksi", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8)).pack(anchor="w", padx=18)
+        ttk.Combobox(popup, textvariable=action_var, values=list(VALID_ACTIONS),
+                     state="readonly").pack(fill="x", padx=18, pady=(3, 10))
+
+        tk.Label(popup, text="File terkait (Ctrl untuk memilih banyak)", fg=self.MUTED,
+                 bg=self.SURFACE, font=("Segoe UI", 8)).pack(anchor="w", padx=18)
+        file_list = tk.Listbox(popup, selectmode="multiple", height=5,
+                               bg=self.SURFACE_SOFT, fg=self.INK, relief="flat",
+                               highlightthickness=1, highlightbackground=self.BORDER)
+        file_list.pack(fill="x", padx=18, pady=(3, 10))
+        for file_id in files:
+            file_list.insert("end", file_id)
+
+        tk.Label(popup, text="Deskripsi", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8)).pack(anchor="w", padx=18)
+        tk.Entry(popup, textvariable=description_var, bg=self.SURFACE_SOFT,
+                 fg=self.INK, relief="flat", highlightthickness=1,
+                 highlightbackground=self.BORDER, highlightcolor=self.TEAL).pack(
+                     fill="x", padx=18, pady=(3, 10), ipady=5)
+        message = tk.Label(popup, text="", fg="#b42318", bg=self.SURFACE,
+                           font=("Segoe UI", 8))
+        message.pack(anchor="w", padx=18)
+
+        def save_activity():
+            timestamp = timestamp_var.get().strip()
+            if not is_valid_timestamp(timestamp):
+                message.configure(text="Timestamp harus berformat YYYY-MM-DD HH:MM.")
+                return
+            selected_files = [files[index] for index in file_list.curselection()]
+            try:
+                activity = make_activity(
+                    project_next_activity_id(self.project),
+                    timestamp,
+                    device_var.get(),
+                    action_var.get(),
+                    selected_files,
+                    description_var.get().strip(),
+                )
+                project_add_activity(self.project, activity)
+                stack_push(self.project["analysis_stack"], f"Aktivitas {activity['activity_id']} ditambahkan")
+            except ValueError as error:
+                message.configure(text=str(error))
+                return
+            popup.destroy()
+            self.update_metrics()
+            self.refresh_history()
+            self.refresh_timeline()
+            self.refresh_bst_tree()
+            self.draw_graph(highlighted=set(self.active_path or []))
+
+        tk.Button(popup, text="Simpan aktivitas", command=save_activity,
+                  bg=self.TEAL, fg="#ffffff", activebackground="#0b625c",
+                  relief="flat", font=("Segoe UI", 9, "bold"), pady=8,
+                  cursor="hand2").pack(fill="x", padx=18, pady=(4, 14))
+
+    def export_timeline(self):
+        rows = self.get_filtered_timeline()
+        if not rows:
+            messagebox.showwarning(
+                "Tidak ada data",
+                "Tidak ada aktivitas yang cocok untuk diekspor.",
+                parent=self.root,
+            )
+            return
+
+        path = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Ekspor timeline aktivitas",
+            defaultextension=".csv",
+            filetypes=(("CSV files", "*.csv"), ("All files", "*.*")),
+            initialfile="timeline-aktivitas.csv",
+        )
+        if not path:
+            return
+
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as export_file:
+                writer = csv.writer(export_file)
+                writer.writerow((
+                    "Timestamp",
+                    "Activity ID",
+                    "Device ID",
+                    "Action",
+                    "Account ID",
+                    "File IDs",
+                    "Description",
+                ))
+                for timestamp, activity in rows:
+                    writer.writerow((
+                        timestamp,
+                        activity["activity_id"],
+                        activity["device_id"],
+                        activity["action"],
+                        activity.get("account_id", ""),
+                        ", ".join(activity["file_ids"]),
+                        activity["description"],
+                    ))
+        except (OSError, csv.Error) as error:
+            messagebox.showerror(
+                "Ekspor gagal",
+                f"Data tidak dapat disimpan:\n{error}",
+                parent=self.root,
+            )
+            return
+
+        messagebox.showinfo(
+            "Ekspor berhasil",
+            f"{len(rows)} aktivitas disimpan ke:\n{path}",
+            parent=self.root,
+        )
+
+    def refresh_timeline(self):
+        canvas = self.timeline_canvas
+        canvas.delete("all")
+        rows = self.get_filtered_timeline()
         if not rows:
             self.timeline_count.configure(text="0 RECORDS")
             canvas.create_text(520, 200, text="Tidak ada event yang cocok dengan pencarian.",
@@ -1525,14 +1752,43 @@ class ForensicWorkbench:
             tree.item(item, tags=("even" if index % 2 == 0 else "odd",))
         tree.heading(column, command=lambda: self.sort_tree_column(tree, column, not reverse))
 
+    def refresh_bst_tree(self):
+        if not hasattr(self, "bst_tree"):
+            return
+        tree = self.bst_tree
+        for item in tree.get_children(""):
+            tree.delete(item)
+        for index, (timestamp, activity) in enumerate(project_chronology(self.project)):
+            tree.insert(
+                "", "end",
+                values=(timestamp, activity["activity_id"], activity["action"],
+                        activity["device_id"], ", ".join(activity["file_ids"]) or "-"),
+                tags=("even" if index % 2 == 0 else "odd",),
+            )
+
     def build_history_tab(self):
+        title = tk.Frame(self.history_tab, bg=self.SURFACE)
+        title.pack(fill="x", padx=18, pady=(16, 2))
         tk.Label(
-            self.history_tab,
+            title,
             text="Jejak investigasi",
             fg=self.INK,
             bg=self.SURFACE,
             font=("Segoe UI", 16, "bold"),
-        ).pack(anchor="w", padx=18, pady=(16, 2))
+        ).pack(side="left")
+        tk.Button(
+            title,
+            text="Lihat semua data",
+            command=self.open_project_data,
+            bg=self.TEAL,
+            fg="#ffffff",
+            activebackground="#0b625c",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=12,
+            pady=6,
+            cursor="hand2",
+        ).pack(side="right")
         tk.Label(
             self.history_tab,
             text="Urutan langkah analisis · terbaru ditandai",
@@ -1563,6 +1819,7 @@ class ForensicWorkbench:
                 if index == 0 else self.SURFACE,
                 padx=16,
                 pady=12,
+                cursor="hand2",
             )
             row.pack(fill="x", padx=12, pady=(12 if index == 0 else 0, 5))
             marker = tk.Canvas(row, width=26, height=28,
@@ -1581,6 +1838,167 @@ class ForensicWorkbench:
             tk.Label(detail, text=f"{timestamp}    ·    Simulation analysis step",
                      fg=self.MUTED, bg=row.cget("bg"),
                      font=("Consolas", 8)).pack(anchor="w", pady=(4, 0))
+            callback = lambda _event, note=item, time=timestamp, step=index + 1: self.open_history_detail(
+                note, time, step
+            )
+            for widget in (row, marker, detail, *detail.winfo_children()):
+                widget.bind("<Button-1>", callback)
+
+    def open_project_data(self):
+        popup = tk.Toplevel(self.root)
+        popup.title("Semua data proyek")
+        popup.transient(self.root)
+        popup.geometry("760x560")
+        popup.configure(bg=self.SURFACE)
+        popup.grab_set()
+
+        tk.Label(
+            popup,
+            text="Data proyek simulasi",
+            fg=self.INK,
+            bg=self.SURFACE,
+            font=("Segoe UI", 14, "bold"),
+        ).pack(anchor="w", padx=18, pady=(16, 10))
+
+        frame = tk.Frame(
+            popup,
+            bg=self.SURFACE,
+            highlightbackground=self.BORDER,
+            highlightthickness=1,
+        )
+        frame.pack(fill="both", expand=True, padx=18, pady=(0, 12))
+
+        text = tk.Text(
+            frame,
+            bg=self.SURFACE,
+            fg=self.INK,
+            relief="flat",
+            highlightthickness=0,
+            wrap="word",
+            font=("Consolas", 9),
+            padx=12,
+            pady=12,
+        )
+        text.pack(side="left", fill="both", expand=True)
+        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=text.yview)
+        scrollbar.pack(side="right", fill="y")
+        text.configure(yscrollcommand=scrollbar.set)
+
+        chronology = project_chronology(self.project)
+        activity_rows = [activity for _timestamp, activity in chronology]
+        action_counts = {}
+        device_counts = {}
+        for activity in activity_rows:
+            action_counts[activity["action"]] = action_counts.get(activity["action"], 0) + 1
+            device_counts[activity["device_id"]] = device_counts.get(activity["device_id"], 0) + 1
+        top_action = max(action_counts, key=action_counts.get) if action_counts else "-"
+        top_device = max(device_counts, key=device_counts.get) if device_counts else "-"
+        relation_count = sum(
+            len(neighbors)
+            for neighbors in self.project["graph"]["adj"].values()
+        ) // 2
+        period = (
+            f"{chronology[0][0]} sampai {chronology[-1][0]}"
+            if chronology else "Tidak ada aktivitas"
+        )
+
+        lines = [
+            "RINGKASAN TEMUAN",
+            f"- Total aktivitas: {len(activity_rows)}",
+            f"- Rentang waktu: {period}",
+            f"- Perangkat paling aktif: {top_device} ({device_counts.get(top_device, 0)} aktivitas)",
+            f"- Aksi paling sering: {top_action} ({action_counts.get(top_action, 0)} aktivitas)",
+            f"- Jumlah relasi unik: {relation_count}",
+            "",
+            "PERANGKAT",
+        ]
+        for device_id, device in self.project["registry"]["devices"].items():
+            lines.append(
+                f"- {device_id} | {device['name']} | {device['device_type']} | {device['owner']}"
+            )
+
+        lines.extend(["", "FILE ARTEFAK"])
+        for file_id, file_item in self.project["registry"]["files"].items():
+            lines.append(
+                f"- {file_id} | {file_item['name']} | perangkat {file_item['device_id']} "
+                f"| {file_item['size_kb']} KB"
+            )
+
+        lines.extend(["", "AKTIVITAS"])
+        for timestamp, activity in project_chronology(self.project):
+            file_ids = ", ".join(activity["file_ids"]) or "-"
+            lines.append(
+                f"- {timestamp} | {activity['activity_id']} | {activity['device_id']} "
+                f"| {activity['action']} | file {file_ids} | {activity['description']}"
+            )
+
+        lines.extend(["", "LOG ANALISIS"])
+        for index, note in enumerate(stack_to_list(self.project["analysis_stack"]), start=1):
+            lines.append(f"- {index}. {note}")
+
+        text.insert("1.0", "\n".join(lines))
+        text.configure(state="disabled")
+
+        tk.Button(
+            popup,
+            text="Tutup",
+            command=popup.destroy,
+            bg=self.TEAL,
+            fg="#ffffff",
+            activebackground="#0b625c",
+            relief="flat",
+            font=("Segoe UI", 9, "bold"),
+            padx=14,
+            pady=7,
+            cursor="hand2",
+        ).pack(anchor="e", padx=18, pady=(0, 14))
+
+    def open_history_detail(self, item, timestamp, step):
+        popup = tk.Toplevel(self.root)
+        popup.title("Detail langkah analisis")
+        popup.transient(self.root)
+        popup.geometry("420x220")
+        popup.configure(bg=self.SURFACE)
+        popup.grab_set()
+
+        tk.Label(
+            popup,
+            text=f"LANGKAH {step}",
+            fg=self.TEAL,
+            bg="#e4f5f1" if not self.dark_mode else "#172b29",
+            font=("Segoe UI", 8, "bold"),
+            padx=8,
+            pady=4,
+        ).pack(anchor="w", padx=20, pady=(18, 10))
+        tk.Label(
+            popup,
+            text=item,
+            fg=self.INK,
+            bg=self.SURFACE,
+            font=("Segoe UI", 12, "bold"),
+            wraplength=380,
+            justify="left",
+        ).pack(anchor="w", padx=20)
+        tk.Label(
+            popup,
+            text=timestamp,
+            fg=self.MUTED,
+            bg=self.SURFACE,
+            font=("Consolas", 9),
+        ).pack(anchor="w", padx=20, pady=(8, 18))
+        tk.Button(
+            popup,
+            text="Tutup",
+            command=popup.destroy,
+            bg=self.TEAL,
+            fg="#ffffff",
+            activebackground="#0b625c",
+            relief="flat",
+            font=("Segoe UI", 9, "bold"),
+            padx=14,
+            pady=7,
+            cursor="hand2",
+        ).pack(anchor="e", padx=20, pady=(0, 18))
 
 
 def run_gui():
