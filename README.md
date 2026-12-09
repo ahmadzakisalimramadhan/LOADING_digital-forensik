@@ -62,6 +62,42 @@ project_add_activity(project, activity)
 print(project_chronology(project))
 ```
 
+## Pencarian timeline
+
+BST menyediakan pencarian timestamp, rentang, waktu terdekat, serta pencarian
+teks; DLL menyediakan filter aktivitas dan navigasi di sekitar aktivitas.
+Contoh berikut memakai dataset fiktif bawaan:
+
+```python
+from data.sample_dataset import load_sample
+from services.project_service import (
+    project_filter_activities,
+    project_nearest_before,
+    project_new,
+    project_search_text,
+    project_window,
+)
+
+project = project_new()
+load_sample(project)
+
+print(project_nearest_before(project, "2026-11-10 09:00"))
+print([
+    activity["activity_id"]
+    for activity in project_filter_activities(
+        project, action="access", device_id="D02", file_id="F02"
+    )
+])
+print([
+    activity["activity_id"]
+    for activity in project_search_text(project, "kas")
+])
+print([
+    activity["activity_id"]
+    for activity in project_window(project, "A005", before=1, after=1)
+])
+```
+
 ## Menjalankan contoh
 
 Aktifkan virtual environment terlebih dahulu, lalu jalankan contoh di atas dari
