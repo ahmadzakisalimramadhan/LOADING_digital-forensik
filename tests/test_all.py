@@ -5,6 +5,7 @@ Setiap fungsi yang berawalan test_ dijalankan. Gagal jika ada assert yang salah
 atau pengecualian yang tidak diharapkan.
 """
 import os
+import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -19,8 +20,11 @@ from services.artifact_registry import (  # noqa: E402
 from services.project_service import (  # noqa: E402
     project_activities_at, project_activities_between, project_activity_by_id,
     project_add_activity, project_add_device, project_add_file, project_chronology,
-    project_navigate, project_new, project_next_activity_id, project_recent_history,
-    project_related, project_traverse,
+    project_earliest, project_filter_activities, project_first_activity,
+    project_last_activity, project_latest, project_navigate,
+    project_navigate_step, project_nearest_after, project_nearest_before,
+    project_new, project_next_activity_id, project_recent_history, project_related,
+    project_search_text, project_traverse, project_window,
 )
 from structures.array_list import (  # noqa: E402
     al_add, al_get, al_len, al_new, al_remove, al_to_list, al_update,
@@ -29,15 +33,18 @@ from structures.graph import (  # noqa: E402
     graph_add_relation, graph_bfs, graph_dfs, graph_has_vertex, graph_neighbors, graph_new,
 )
 from structures.linked_list import (  # noqa: E402
-    dll_append, dll_append_sorted, dll_find_node, dll_new, dll_next, dll_prev,
-    dll_remove_node, dll_reverse_list, dll_to_list,
+    dll_append, dll_append_sorted, dll_find_all, dll_find_node, dll_first,
+    dll_get_at, dll_is_empty, dll_last, dll_new, dll_next, dll_prev,
+    dll_remove_node, dll_reverse_list, dll_step, dll_to_list, dll_window,
 )
 from structures.queue import queue_dequeue, queue_enqueue, queue_is_empty, queue_new  # noqa: E402
 from structures.stack import (  # noqa: E402
     stack_is_empty, stack_new, stack_peek, stack_pop, stack_push,
 )
 from structures.tree import (  # noqa: E402
-    bst_height, bst_insert, bst_inorder, bst_len, bst_new, bst_range, bst_search,
+    bst_ceiling, bst_contains, bst_find_all, bst_floor, bst_height, bst_insert,
+    bst_inorder, bst_is_empty, bst_len, bst_max, bst_min, bst_new, bst_range,
+    bst_search,
 )
 
 
@@ -178,6 +185,59 @@ def test_reverse_iteration():
     assert dll_reverse_list(d) == [3, 2, 1]
 
 
+def test_dll_empty_ends_find_all_and_get_at():
+    d = dll_new()
+    assert dll_is_empty(d)
+    assert dll_first(d) is None
+    assert dll_last(d) is None
+    assert dll_get_at(d, 0) is None
+    for value in [10, 20, 30, 40]:
+        dll_append(d, value)
+    assert not dll_is_empty(d)
+    assert dll_first(d) == 10
+    assert dll_last(d) == 40
+    assert dll_find_all(d, lambda value: value >= 20) == [20, 30, 40]
+    assert [dll_get_at(d, index) for index in (0, 1, 2, 3)] == [10, 20, 30, 40]
+    assert [dll_get_at(d, index) for index in (-1, -2, -3, -4)] == [40, 30, 20, 10]
+    assert dll_get_at(d, 4) is None
+    assert dll_get_at(d, -5) is None
+
+
+def test_dll_sorted_inserts_at_head_middle_and_tail():
+    d = dll_new()
+    for value in [3, 1, 5, 2, 4]:
+        dll_append_sorted(d, value)
+    assert dll_to_list(d) == [1, 2, 3, 4, 5]
+
+    tied = dll_new()
+    first = {"key": 2, "label": "first"}
+    second = {"key": 2, "label": "second"}
+    dll_append_sorted(tied, first, key=lambda value: value["key"])
+    dll_append_sorted(tied, second, key=lambda value: value["key"])
+    assert dll_to_list(tied) == [first, second]
+
+
+def test_dll_step_and_window_at_edges():
+    d = dll_new()
+    nodes = [dll_append(d, value) for value in ["a", "b", "c", "d"]]
+    assert dll_step(nodes[1], 2) is nodes[3]
+    assert dll_step(nodes[2], -2) is nodes[0]
+    assert dll_step(nodes[3], 1) is None
+    assert dll_step(nodes[0], -1) is None
+    assert dll_window(nodes[0], 2, 2) == ["a", "b", "c"]
+    assert dll_window(nodes[3], 2, 2) == ["b", "c", "d"]
+    assert dll_window(nodes[2], 1, 1) == ["b", "c", "d"]
+
+
+def test_dll_removing_last_node_restores_empty_state():
+    d = dll_new()
+    node = dll_append(d, "only")
+    assert dll_remove_node(d, node) == "only"
+    assert dll_is_empty(d)
+    assert d["head"] is None
+    assert d["tail"] is None
+
+
 # ---------- Stack ----------
 def test_lifo_order():
     s = stack_new()
@@ -244,6 +304,85 @@ def test_range_search_inclusive():
 def test_height():
     assert bst_height(build_bst()) == 2
     assert bst_height(bst_new()) == 0
+
+
+def test_bst_height_handles_deep_tree():
+    tree = bst_new()
+    for timestamp in range(1100):
+        bst_insert(tree, timestamp, timestamp)
+
+    assert bst_height(tree) == 1100
+    assert bst_inorder(tree)[-1] == (1099, 1099)
+    assert bst_range(tree, 1098, 1099) == [(1098, 1098), (1099, 1099)]
+
+
+def test_bst_range_matches_brute_force_for_101_random_keys():
+    random.seed(11)
+    minutes = random.sample(range(1440), 101)
+    tree = bst_new()
+    expected = []
+    for minute in minutes:
+        timestamp = f"2026-11-10 {minute // 60:02d}:{minute % 60:02d}"
+        bst_insert(tree, timestamp, minute)
+        expected.append((timestamp, minute))
+
+    start_minute, end_minute = 300, 1000
+    start = f"2026-11-10 {start_minute // 60:02d}:{start_minute % 60:02d}"
+    end = f"2026-11-10 {end_minute // 60:02d}:{end_minute % 60:02d}"
+    brute_force = sorted(
+        (timestamp, event) for timestamp, event in expected
+        if start <= timestamp <= end
+    )
+    assert bst_range(tree, start, end) == brute_force
+    assert bst_range(tree, end, start) == []
+
+
+def test_bst_bounds_empty_and_extreme_targets():
+    empty = bst_new()
+    assert bst_is_empty(empty)
+    assert not bst_contains(empty, "2026-11-10 09:00")
+    assert bst_min(empty) is None
+    assert bst_max(empty) is None
+    assert bst_floor(empty, "2026-11-10 09:00") is None
+    assert bst_ceiling(empty, "2026-11-10 09:00") is None
+
+    tree = build_bst()
+    earliest = ("2026-11-10 08:30", ["B"])
+    middle = ("2026-11-10 09:00", ["A"])
+    latest = ("2026-11-10 09:15", ["C"])
+    assert not bst_is_empty(tree)
+    assert bst_contains(tree, middle[0])
+    assert not bst_contains(tree, "2026-11-10 10:00")
+    assert bst_min(tree) == earliest
+    assert bst_max(tree) == latest
+    assert bst_floor(tree, middle[0]) == middle
+    assert bst_ceiling(tree, middle[0]) == middle
+    assert bst_floor(tree, "2026-11-10 09:05") == middle
+    assert bst_ceiling(tree, "2026-11-10 09:05") == latest
+    assert bst_floor(tree, "2026-11-10 08:00") is None
+    assert bst_ceiling(tree, "2026-11-10 10:00") is None
+
+
+def test_bst_range_duplicates_and_search_copy():
+    tree = bst_new()
+    bst_insert(tree, "2026-11-10 09:00", "A")
+    bst_insert(tree, "2026-11-10 09:00", "B")
+    rows = bst_range(tree, "2026-11-10 09:00", "2026-11-10 09:00")
+    assert rows == [
+        ("2026-11-10 09:00", "A"),
+        ("2026-11-10 09:00", "B"),
+    ]
+    events = bst_search(tree, "2026-11-10 09:00")
+    events.append("not stored")
+    assert bst_search(tree, "2026-11-10 09:00") == ["A", "B"]
+
+
+def test_bst_find_all_preserves_timestamp_order():
+    tree = build_bst()
+    assert bst_find_all(tree, lambda event: event in ("A", "C")) == [
+        ("2026-11-10 09:00", "A"),
+        ("2026-11-10 09:15", "C"),
+    ]
 
 
 # ---------- Graph ----------
@@ -319,6 +458,63 @@ def test_navigate_edges_and_missing():
     _, last = project_navigate(p, "A016")
     assert last is None
     assert project_navigate(p, "X999") is None
+
+
+def test_project_earliest_latest_nearest_and_end_activities():
+    p = loaded_project()
+    earliest = project_earliest(p)
+    latest = project_latest(p)
+    assert earliest[0] == "2026-11-10 08:30"
+    assert [activity["activity_id"] for activity in earliest[1]] == ["A001"]
+    assert latest[0] == "2026-11-10 11:30"
+    assert [activity["activity_id"] for activity in latest[1]] == ["A016"]
+    assert project_nearest_before(p, "2026-11-10 09:00")[0] == "2026-11-10 08:45"
+    assert project_nearest_after(p, "2026-11-10 09:00")[0] == "2026-11-10 09:15"
+    assert project_nearest_before(p, "2026-11-10 08:30") is None
+    assert project_nearest_after(p, "2026-11-10 11:30") is None
+    assert project_first_activity(p)["activity_id"] == "A001"
+    assert project_last_activity(p)["activity_id"] == "A016"
+
+
+def test_project_navigation_step_and_window():
+    p = loaded_project()
+    assert project_navigate_step(p, "A005", 2)["activity_id"] == "A007"
+    assert project_navigate_step(p, "A005", -2)["activity_id"] == "A003"
+    assert project_navigate_step(p, "A001", -1) is None
+    assert project_navigate_step(p, "missing", 1) is None
+    assert [activity["activity_id"] for activity in project_window(p, "A001")] == [
+        "A001", "A002", "A003",
+    ]
+    assert [activity["activity_id"] for activity in project_window(
+        p, "A016", before=1, after=2
+    )] == ["A015", "A016"]
+    assert project_window(p, "missing") is None
+
+
+def test_project_filter_combines_all_criteria():
+    p = loaded_project()
+    matches = project_filter_activities(
+        p, action="access", device_id="D02", file_id="F02"
+    )
+    assert [activity["activity_id"] for activity in matches] == ["A002", "A006"]
+    assert project_filter_activities(
+        p, action="create", device_id="D01", file_id="F03"
+    )[0]["activity_id"] == "A005"
+
+
+def test_project_search_text_is_case_insensitive_and_ordered():
+    p = loaded_project()
+    matches = project_search_text(p, "KAS")
+    assert [activity["activity_id"] for activity in matches] == ["A001", "A003", "A009"]
+    assert project_search_text(p, "") == []
+    assert project_search_text(p, "   ") == []
+
+
+def test_project_bst_and_dll_timeline_order_match():
+    p = loaded_project()
+    bst_ids = [activity["activity_id"] for _, activity in project_chronology(p)]
+    dll_ids = [activity["activity_id"] for activity in dll_to_list(p["ordered"])]
+    assert bst_ids == dll_ids
 
 
 def test_range_search():
@@ -554,6 +750,9 @@ def run():
                               "test_missing_lookup")):
             category = "Registry (Dictionary + Set)"
 
+        elif name.startswith("test_dll_"):
+            category = "Doubly Linked List"
+
         elif name.startswith(("test_append_", "test_prev_",
                               "test_remove_", "test_reverse_")):
             category = "Doubly Linked List"
@@ -566,8 +765,11 @@ def run():
 
         elif name.startswith(("test_inorder_", "test_duplicate_timestamp",
                               "test_search_", "test_range_search_inclusive",
-                              "test_height")):
+                              "test_height", "test_bst_")):
             category = "BST"
+
+        elif name.startswith("test_project_"):
+            category = "Integrasi"
 
         elif name.startswith(("test_relation_", "test_duplicate_relation",
                               "test_bfs_", "test_dfs_", "test_missing_vertex")):
