@@ -240,6 +240,7 @@ class ForensicWorkbench:
         root.geometry("1440x900")
         root.minsize(1120, 720)
         root.configure(bg=self.APP_BG)
+        self.build_app_menu()
         self.style = ttk.Style(root)
         self.style.theme_use("clam")
         self.style.configure(
@@ -452,6 +453,41 @@ class ForensicWorkbench:
         root.bind_all("<Control-Key-2>", lambda _event: self.show_page("timeline"))
         root.bind_all("<Control-Key-3>", lambda _event: self.show_page("bst"))
         root.bind_all("<Control-Key-4>", lambda _event: self.show_page("history"))
+
+    def build_app_menu(self):
+        menu_bar = tk.Menu(self.root)
+
+        file_menu = tk.Menu(menu_bar, tearoff=False)
+        file_menu.add_command(label="Ekspor timeline...", command=self.export_timeline)
+        file_menu.add_separator()
+        file_menu.add_command(label="Keluar", command=self.root.destroy)
+        menu_bar.add_cascade(label="File", menu=file_menu)
+
+        navigation_menu = tk.Menu(menu_bar, tearoff=False)
+        for page_key, label in (
+            ("graph", "Graf Relasi"),
+            ("timeline", "Timeline"),
+            ("bst", "Indeks Waktu"),
+            ("history", "Jejak Analisis"),
+        ):
+            navigation_menu.add_command(
+                label=label,
+                command=lambda key=page_key: self.show_page(key),
+            )
+        menu_bar.add_cascade(label="Navigasi", menu=navigation_menu)
+
+        help_menu = tk.Menu(menu_bar, tearoff=False)
+        help_menu.add_command(
+            label="Tentang",
+            command=lambda: messagebox.showinfo(
+                "Tentang Forensic Atlas",
+                "Forensic Atlas adalah simulator timeline digital forensik "
+                "dengan data fiktif untuk pembelajaran.",
+                parent=self.root,
+            ),
+        )
+        menu_bar.add_cascade(label="Bantuan", menu=help_menu)
+        self.root.configure(menu=menu_bar)
 
     def draw_nav_icon(self, canvas, page_key):
         stroke = "#b9cad8"
