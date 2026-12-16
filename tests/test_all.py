@@ -403,6 +403,7 @@ def test_relation_is_undirected():
 def test_duplicate_relation_not_added():
     g = build_graph()
     graph_add_relation(g, "D01", "A", "dilakukan pada")
+    graph_add_relation(g, "A", "D01", "dilakukan pada")
     assert len(graph_neighbors(g, "D01")) == 2
 
 

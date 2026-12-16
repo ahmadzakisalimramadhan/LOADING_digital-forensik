@@ -213,15 +213,15 @@ def main():
 
 
 class ForensicWorkbench:
-    APP_BG = "#F7F7F5"
-    SURFACE = "#ffffff"
-    SURFACE_SOFT = "#fbfbf9"
-    INK = "#273332"
-    MUTED = "#717d7c"
-    BORDER = "#e6e6e2"
-    NAVY = "#253c39"
-    BLUE = "#0f766e"
-    TEAL = "#0f766e"
+    APP_BG = "#081426"
+    SURFACE = "#0d1e38"
+    SURFACE_SOFT = "#112a48"
+    INK = "#edf6ff"
+    MUTED = "#91b3d6"
+    BORDER = "#1f4972"
+    NAVY = "#071424"
+    BLUE = "#4da3ff"
+    TEAL = "#38a9ff"
 
     def __init__(self, root):
         self.root = root
@@ -231,13 +231,14 @@ class ForensicWorkbench:
         self.graph_figure = None
         self.selected_node = "D01"
         self.active_path = []
+        self.active_edges = []
         self.hovered_node = None
         self.animation_job = None
         self.zoom_level = 1.0
-        self.dark_mode = False
+        self.dark_mode = True
 
         root.title("Digital Forensic Timeline Simulator - Forensic Workbench")
-        root.geometry("1440x900")
+        root.geometry("1360x820")
         root.minsize(1120, 720)
         root.configure(bg=self.APP_BG)
         self.build_app_menu()
@@ -330,7 +331,7 @@ class ForensicWorkbench:
                  font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(4, 8))
         self.theme_button = tk.Button(
             footer,
-            text="Use dark theme",
+            text="Use light theme",
             command=self.toggle_theme,
             bg="#24445f",
             fg="#ffffff",
@@ -341,6 +342,7 @@ class ForensicWorkbench:
             cursor="hand2",
         )
         self.theme_button.pack(fill="x", ipady=4)
+        sidebar.pack_forget()
 
         main_area = tk.Frame(shell, bg=self.APP_BG)
         main_area.pack(side="left", fill="both", expand=True)
@@ -350,10 +352,10 @@ class ForensicWorkbench:
         title_block.pack(side="left", fill="x", expand=True)
         tk.Label(
             title_block,
-            text="Simulasi   /   Graf Relasi",
+            text="◆  DIGITAL FORENSIC TIMELINE SIMULATOR",
             fg=self.INK,
             bg=self.SURFACE,
-            font=("Segoe UI", 12, "bold"),
+            font=("Segoe UI", 13, "bold"),
         )
         self.breadcrumb_label = title_block.winfo_children()[-1]
         self.breadcrumb_label.pack(anchor="w")
@@ -395,19 +397,46 @@ class ForensicWorkbench:
             cursor="hand2",
         ).pack(side="left")
 
-        notice = tk.Frame(main_area, bg="#fff4d8", padx=15, pady=8)
+        notice = tk.Frame(main_area, bg="#102b4c", padx=15, pady=7)
         notice.pack(fill="x", padx=18, pady=(9, 0))
-        tk.Label(notice, text="SIMULATION NOTICE", fg="#956500", bg="#fff4d8",
+        tk.Label(notice, text="[ SIMULATION MODE ]", fg="#64b5ff", bg="#102b4c",
                  font=("Segoe UI", 8, "bold")).pack(side="left")
-        tk.Label(notice, text="Dataset simulasi fiktif — bukan bukti forensik nyata.",
-                 fg="#745715", bg="#fff4d8", font=("Segoe UI", 9)).pack(side="left", padx=10)
+        tk.Label(notice, text="CATATAN: Seluruh data, sistem, dan bukti pada workspace ini bersifat simulasi.",
+                 fg="#a8c8e8", bg="#102b4c", font=("Segoe UI", 8)).pack(side="left", padx=10)
+
+        tab_strip = tk.Frame(main_area, bg=self.APP_BG)
+        tab_strip.pack(fill="x", padx=18, pady=(8, 0))
+        self.top_tabs = {}
+        tab_options = (
+            ("timeline", "1. Timeline & Artefak (DLL)"),
+            ("graph", "2. Graph Relasi Artefak (BFS/DFS)"),
+            ("bst", "3. Indeks Waktu (BST)"),
+            ("history", "4. Jejak Analisis (Stack)"),
+        )
+        for key, label in tab_options:
+            tab = tk.Button(
+                tab_strip,
+                text=label,
+                command=lambda page_key=key: self.show_page(page_key),
+                bg=self.SURFACE_SOFT,
+                fg=self.MUTED,
+                activebackground=self.BORDER,
+                activeforeground=self.INK,
+                relief="flat",
+                font=("Segoe UI", 8, "bold"),
+                padx=12,
+                pady=9,
+                cursor="hand2",
+            )
+            tab.pack(side="left", fill="x", expand=True, padx=(0, 4))
+            self.top_tabs[key] = tab
 
         self.metric_labels = {}
         metrics = (
-            ("Aktivitas", lambda: len(al_to_list(self.project["registry"]["activities"])), "#0f766e", (2, 3, 2, 5, 4, 6)),
-            ("Perangkat", lambda: len(self.project["registry"]["devices"]), "#64748b", (2, 2, 3, 2, 3, 3)),
-            ("File Artefak", lambda: len(self.project["registry"]["files"]), "#059669", (1, 3, 2, 4, 3, 4)),
-            ("Log Analisis", lambda: len(stack_to_list(self.project["analysis_stack"])), "#b7791f", (1, 1, 2, 2, 3, 3)),
+            ("Aktivitas", lambda: len(al_to_list(self.project["registry"]["activities"])), "#57b7ff", (2, 3, 2, 5, 4, 6)),
+            ("Perangkat", lambda: len(self.project["registry"]["devices"]), "#8dd3ff", (2, 2, 3, 2, 3, 3)),
+            ("File Artefak", lambda: len(self.project["registry"]["files"]), "#32d6c5", (1, 3, 2, 4, 3, 4)),
+            ("Log Analisis", lambda: len(stack_to_list(self.project["analysis_stack"])), "#ffb35c", (1, 1, 2, 2, 3, 3)),
         )
         metric_row = tk.Frame(main_area, bg=self.APP_BG)
         metric_row.pack(fill="x", padx=18, pady=9)
@@ -571,9 +600,46 @@ class ForensicWorkbench:
             self.BLUE = "#0f766e"
             self.TEAL = "#0f766e"
         else:
-            for widget, saved in self.light_widget_colors.items():
-                if widget.winfo_exists() and saved:
-                    widget.configure(**saved)
+            light_map = {
+                "#111214": "#F7F7F5",
+                "#191b1f": "#ffffff",
+                "#202329": "#fbfbf9",
+                "#edf0f3": "#273332",
+                "#a3acb7": "#717d7c",
+                "#363a42": "#e6e6e2",
+                "#071424": "#253c39",
+                "#081426": "#F7F7F5",
+                "#0d1e38": "#ffffff",
+                "#112a48": "#fbfbf9",
+                "#91b3d6": "#717d7c",
+                "#1f4972": "#e6e6e2",
+                "#4da3ff": "#0f766e",
+                "#38a9ff": "#0f766e",
+                "#102b4c": "#fff4d8",
+                "#64b5ff": "#956500",
+                "#a8c8e8": "#745715",
+                "#1b4f7a": "#e4f5f1",
+                "#172b29": "#e4f5f1",
+                "#282b30": "#ffffff",
+                "#26343b": "#dce9ff",
+                "#26352f": "#e4f5f1",
+                "#52bca8": "#0f766e",
+                "#d7e2ea": "#273332",
+            }
+            for widget in self.widget_tree(self.root):
+                updates = {}
+                for option in ("bg", "fg", "highlightbackground", "highlightcolor",
+                               "insertbackground", "selectbackground",
+                               "activebackground", "activeforeground"):
+                    if option in widget.keys():
+                        try:
+                            value = widget.cget(option)
+                        except tk.TclError:
+                            continue
+                        if value in light_map:
+                            updates[option] = light_map[value]
+                if updates:
+                    widget.configure(**updates)
             self.dark_mode = False
             self.APP_BG = "#F7F7F5"
             self.SURFACE = "#ffffff"
@@ -748,7 +814,15 @@ class ForensicWorkbench:
             "bst": "Indeks Waktu",
             "history": "Jejak Analisis",
         }
-        self.breadcrumb_label.configure(text=f"Simulasi   /   {names[page_key]}")
+        self.breadcrumb_label.configure(
+            text=f"◆  DIGITAL FORENSIC TIMELINE SIMULATOR  [{names[page_key].upper()}]"
+        )
+        for key, tab in getattr(self, "top_tabs", {}).items():
+            active = key == page_key
+            tab.configure(
+                bg="#1b4f7a" if active else self.SURFACE_SOFT,
+                fg="#ffffff" if active else self.MUTED,
+            )
         for key, (item, icon, label, shortcut) in self.nav_items.items():
             active = key == page_key
             background = ("#26352f" if self.dark_mode else "#e4f5f1") if active else self.NAVY
@@ -901,7 +975,8 @@ class ForensicWorkbench:
         popup = tk.Toplevel(self.root)
         popup.title("Tambah aktivitas simulasi")
         popup.transient(self.root)
-        popup.geometry("420x430")
+        popup.geometry("460x520")
+        popup.resizable(False, False)
         popup.configure(bg=self.SURFACE)
         popup.grab_set()
 
@@ -912,8 +987,16 @@ class ForensicWorkbench:
         device_var = tk.StringVar()
         action_var = tk.StringVar(value=VALID_ACTIONS[0])
         description_var = tk.StringVar()
+        account_var = tk.StringVar()
         devices = list(self.project["registry"]["devices"])
         files = list(self.project["registry"]["files"])
+        accounts = list(self.project.get("accounts", {}).keys())
+        next_id = project_next_activity_id(self.project)
+        timestamp_var.set("2026-12-05 12:30")
+
+        tk.Label(popup, text=f"ACTIVITY ID  ·  {next_id}", fg=self.TEAL,
+                 bg=self.SURFACE, font=("Consolas", 8, "bold")).pack(
+                     anchor="w", padx=18, pady=(0, 8))
 
         tk.Label(popup, text="Timestamp (YYYY-MM-DD HH:MM)", fg=self.MUTED,
                  bg=self.SURFACE, font=("Segoe UI", 8)).pack(anchor="w", padx=18)
@@ -921,6 +1004,13 @@ class ForensicWorkbench:
                  fg=self.INK, relief="flat", highlightthickness=1,
                  highlightbackground=self.BORDER, highlightcolor=self.TEAL).pack(
                      fill="x", padx=18, pady=(3, 10), ipady=5)
+
+        if accounts:
+            tk.Label(popup, text="Akun", fg=self.MUTED, bg=self.SURFACE,
+                     font=("Segoe UI", 8)).pack(anchor="w", padx=18)
+            ttk.Combobox(popup, textvariable=account_var, values=accounts,
+                         state="readonly").pack(fill="x", padx=18, pady=(3, 10))
+            account_var.set(accounts[0])
 
         tk.Label(popup, text="Perangkat", fg=self.MUTED, bg=self.SURFACE,
                  font=("Segoe UI", 8)).pack(anchor="w", padx=18)
@@ -958,6 +1048,9 @@ class ForensicWorkbench:
             if not is_valid_timestamp(timestamp):
                 message.configure(text="Timestamp harus berformat YYYY-MM-DD HH:MM.")
                 return
+            if not device_var.get():
+                message.configure(text="Pilih perangkat untuk aktivitas.")
+                return
             selected_files = [files[index] for index in file_list.curselection()]
             try:
                 activity = make_activity(
@@ -968,22 +1061,41 @@ class ForensicWorkbench:
                     selected_files,
                     description_var.get().strip(),
                 )
+                if account_var.get():
+                    activity["account_id"] = account_var.get()
                 project_add_activity(self.project, activity)
+                if account_var.get():
+                    graph_add_relation(
+                        self.project["graph"],
+                        account_var.get(),
+                        activity["activity_id"],
+                        "menggunakan akun",
+                    )
                 stack_push(self.project["analysis_stack"], f"Aktivitas {activity['activity_id']} ditambahkan")
-            except ValueError as error:
+            except (ValueError, KeyError, TypeError) as error:
                 message.configure(text=str(error))
                 return
             popup.destroy()
+            self.timeline_search.set("")
+            self.timeline_start.set("")
+            self.timeline_end.set("")
+            if hasattr(self, "start_combo"):
+                vertices = self.graph_vertices()
+                self.start_combo.configure(values=vertices)
+                self.target_combo.configure(values=[""] + vertices)
             self.update_metrics()
             self.refresh_history()
             self.refresh_timeline()
             self.refresh_bst_tree()
+            self.refresh_inspector()
             self.draw_graph(highlighted=set(self.active_path or []))
 
         tk.Button(popup, text="Simpan aktivitas", command=save_activity,
                   bg=self.TEAL, fg="#ffffff", activebackground="#0b625c",
                   relief="flat", font=("Segoe UI", 9, "bold"), pady=8,
                   cursor="hand2").pack(fill="x", padx=18, pady=(4, 14))
+        popup.bind("<Return>", lambda _event: save_activity())
+        popup.bind("<Escape>", lambda _event: popup.destroy())
 
     def export_timeline(self):
         rows = self.get_filtered_timeline()
@@ -1326,12 +1438,9 @@ class ForensicWorkbench:
                     continue
                 shown_edges.add(edge_key)
                 x2, y2 = self.node_positions[target]
-                on_route = (
-                    self.active_path is not None
-                    and source in self.active_path
-                    and target in self.active_path
-                    and abs(self.active_path.index(source) - self.active_path.index(target)) == 1
-                )
+                on_route = edge_key in {
+                    tuple(sorted(edge)) for edge in getattr(self, "active_edges", [])
+                }
                 dimmed = self.hovered_node and self.hovered_node not in (source, target)
                 control_offset = ((sum(ord(char) for char in source + target) % 7) - 3) * 0.008
                 middle_x = (x1 + x2) / 2 + control_offset
@@ -1431,17 +1540,17 @@ class ForensicWorkbench:
         if getattr(self, "animation_job", None):
             self.root.after_cancel(self.animation_job)
             self.animation_job = None
-        if not self.active_path or len(self.active_path) < 2:
+        animation_edges = getattr(self, "active_edges", [])
+        if not animation_edges:
             return
         self.animation_step = 0
 
         def animate():
-            if not self.active_path or len(self.active_path) < 2 or not self.graph_canvas:
+            if not animation_edges or not self.graph_canvas:
                 return
-            edge_index = (self.animation_step // 14) % (len(self.active_path) - 1)
+            edge_index = (self.animation_step // 14) % len(animation_edges)
             progress = (self.animation_step % 14) / 14
-            source = self.active_path[edge_index]
-            target = self.active_path[edge_index + 1]
+            source, target = animation_edges[edge_index]
             x1, y1 = self.node_positions[source]
             x2, y2 = self.node_positions[target]
             offset = ((sum(ord(char) for char in source + target) % 7) - 3) * 0.008
@@ -1592,6 +1701,21 @@ class ForensicWorkbench:
                     pending.append((neighbor, path + [neighbor]))
         return None
 
+    def dfs_tree_edges(self, source):
+        adjacency = self.project["graph"]["adj"]
+        visited = {source}
+        edges = []
+
+        def visit(node):
+            for neighbor, _relation in adjacency.get(node, []):
+                if neighbor not in visited:
+                    visited.add(neighbor)
+                    edges.append((node, neighbor))
+                    visit(neighbor)
+
+        visit(source)
+        return edges
+
     def traverse_graph(self, mode):
         source = self.start_var.get().strip()
         target = self.target_var.get().strip()
@@ -1609,6 +1733,10 @@ class ForensicWorkbench:
                 )
                 return
             self.active_path = path
+            self.active_edges = [
+                (path[index], path[index + 1])
+                for index in range(len(path) - 1)
+            ]
             self.route_label.configure(
                 text=f"Jalur terpendek: {' → '.join(path)} · {len(path) - 1} lompatan",
                 fg="#b42318",
@@ -1618,7 +1746,22 @@ class ForensicWorkbench:
             self.draw_graph(highlighted=set(path))
             return
         visited = project_traverse(self.project, source, mode)
-        self.active_path = []
+        if mode == "dfs":
+            self.active_edges = self.dfs_tree_edges(source)
+        else:
+            bfs_parent_edges = []
+            adjacency = self.project["graph"]["adj"]
+            queue = deque([source])
+            seen = {source}
+            while queue:
+                node = queue.popleft()
+                for neighbor, _relation in adjacency.get(node, []):
+                    if neighbor not in seen:
+                        seen.add(neighbor)
+                        bfs_parent_edges.append((node, neighbor))
+                        queue.append(neighbor)
+            self.active_edges = bfs_parent_edges
+        self.active_path = visited
         self.route_label.configure(
             text=f"Jejak {mode.upper()}: " + " → ".join(visited[:8])
             + (f"  … +{len(visited) - 8} simpul" if len(visited) > 8 else ""),
@@ -1646,6 +1789,7 @@ class ForensicWorkbench:
 
     def reset_graph(self):
         self.active_path = []
+        self.active_edges = []
         self.zoom_level = 1.0
         self.route_label.configure(
             text="Pilih node awal dan tujuan untuk mencari jalur.",
@@ -1660,7 +1804,8 @@ class ForensicWorkbench:
         popup = tk.Toplevel(self.root)
         popup.title("Tambah relasi simulasi")
         popup.transient(self.root)
-        popup.geometry("330x280")
+        popup.geometry("360x330")
+        popup.resizable(False, False)
         popup.configure(bg=self.SURFACE)
         popup.grab_set()
         tk.Label(popup, text="Tambah relasi", fg=self.INK, bg=self.SURFACE,
@@ -1669,8 +1814,20 @@ class ForensicWorkbench:
                  fg=self.MUTED, bg=self.SURFACE, font=("Segoe UI", 8)).pack(
                      anchor="w", padx=18, pady=(0, 12))
         vertices = self.graph_vertices()
-        left_var = tk.StringVar(value=self.selected_node or (vertices[0] if vertices else ""))
-        right_var = tk.StringVar(value=self.target_var.get() or (vertices[-1] if vertices else ""))
+        if not vertices:
+            tk.Label(popup, text="Belum ada node yang dapat dihubungkan.",
+                     fg="#b42318", bg=self.SURFACE, font=("Segoe UI", 9)).pack(
+                         anchor="w", padx=18, pady=12)
+            tk.Button(popup, text="Tutup", command=popup.destroy,
+                      bg=self.TEAL, fg="#ffffff", relief="flat",
+                      padx=14, pady=7).pack(anchor="e", padx=18, pady=10)
+            return
+        default_left = self.selected_node if self.selected_node in vertices else vertices[0]
+        default_right = self.target_var.get().strip() if hasattr(self, "target_var") else ""
+        if default_right not in vertices or default_right == default_left:
+            default_right = next((node for node in vertices if node != default_left), vertices[0])
+        left_var = tk.StringVar(value=default_left)
+        right_var = tk.StringVar(value=default_right)
         label_var = tk.StringVar(value="related to")
         tk.Label(popup, text="Node A", fg=self.MUTED, bg=self.SURFACE,
                  font=("Segoe UI", 8)).pack(anchor="w", padx=18)
@@ -1703,6 +1860,13 @@ class ForensicWorkbench:
             pady=8,
             cursor="hand2",
         ).pack(fill="x", padx=18, pady=(4, 14))
+        popup.bind(
+            "<Return>",
+            lambda _event: self.add_manual_relation(
+                left_var.get(), right_var.get(), label_var.get(), popup, message
+            ),
+        )
+        popup.bind("<Escape>", lambda _event: popup.destroy())
 
     def add_manual_relation(self, left, right, label, popup=None, message=None):
         label = label.strip()
@@ -1712,21 +1876,50 @@ class ForensicWorkbench:
             else:
                 self.show_path_warning("Pilih dua node berbeda dan isi label relasi.")
             return
-        existing = (right, label) in self.project["graph"]["adj"].get(left, [])
+        adjacency = self.project["graph"]["adj"]
+        if left not in adjacency or right not in adjacency:
+            if message:
+                message.configure(text="Node relasi tidak ditemukan. Pilih node dari daftar.")
+            else:
+                self.show_path_warning("Node relasi tidak ditemukan.")
+            return
+        existing = (
+            (right, label) in adjacency[left]
+            or (left, label) in adjacency[right]
+        )
         if existing:
             if message:
                 message.configure(text="Relasi ini sudah ada.")
             return
-        graph_add_relation(self.project["graph"], left, right, label)
+        try:
+            graph_add_relation(self.project["graph"], left, right, label)
+        except (KeyError, ValueError, TypeError) as error:
+            if message:
+                message.configure(text=f"Relasi gagal ditambahkan: {error}")
+            else:
+                self.show_path_warning(f"Relasi gagal ditambahkan: {error}")
+            return
+        if "manual_relations" not in self.project:
+            self.project["manual_relations"] = []
         self.project["manual_relations"].append((left, right, label))
         stack_push(self.project["analysis_stack"], f"Relasi manual: {left} —{label}→ {right}")
+        if "history" in self.project:
+            stack_push(self.project["history"], f"relasi manual {left}-{right}")
         if popup:
             popup.destroy()
-        self.route_label.configure(
-            text=f"Relasi ditambahkan: {left} —{label}→ {right}",
-            fg=self.TEAL,
-            bg="#e4f5f1",
-        )
+        if hasattr(self, "route_label"):
+            self.route_label.configure(
+                text=f"Relasi ditambahkan: {left} —{label}→ {right}",
+                fg=self.TEAL,
+                bg="#e4f5f1",
+            )
+        if hasattr(self, "start_combo"):
+            vertices = self.graph_vertices()
+            self.start_combo.configure(values=vertices)
+            self.target_combo.configure(values=[""] + vertices)
+        self.selected_node = left
+        self.active_path = []
+        self.active_edges = []
         self.update_metrics()
         self.refresh_history()
         self.refresh_inspector()

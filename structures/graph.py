@@ -24,6 +24,7 @@ def graph_add_relation(g, a, b, label):
     graph_add_vertex(g, b)
     if (b, label) not in g["adj"][a]:
         g["adj"][a].append((b, label))
+    if (a, label) not in g["adj"][b]:
         g["adj"][b].append((a, label))
 
 

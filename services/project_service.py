@@ -6,7 +6,7 @@ from services.artifact_registry import (
     registry_add_activity, registry_add_device, registry_add_file,
     registry_get_activity, registry_new,
 )
-from structures.array_list import al_len
+from structures.array_list import al_len, al_to_list
 from structures.graph import (
     graph_add_relation, graph_add_vertex, graph_bfs, graph_dfs,
     graph_has_vertex, graph_neighbors, graph_new,
@@ -62,10 +62,27 @@ def project_add_activity(p, act):
 
 def project_next_activity_id(p):
     """Mencari ID aktivitas berikutnya yang belum digunakan."""
-    n = al_len(p["registry"]["activities"]) + 1
-    while registry_get_activity(p["registry"], f"A{n:03d}") is not None:
+    activities = al_to_list(p["registry"]["activities"])
+    if not activities:
+        return "A001"
+
+    prefix_counts = {}
+    numbers_by_prefix = {}
+    for activity in activities:
+        activity_id = str(activity["activity_id"])
+        prefix = "".join(char for char in activity_id if char.isalpha()) or "A"
+        suffix = "".join(char for char in activity_id if char.isdigit())
+        prefix_counts[prefix] = prefix_counts.get(prefix, 0) + 1
+        if suffix.isdigit():
+            numbers_by_prefix.setdefault(prefix, []).append(int(suffix))
+
+    prefix = max(prefix_counts, key=prefix_counts.get) if prefix_counts else "A"
+    n = max(numbers_by_prefix.get(prefix, [0])) + 1
+    candidate = f"{prefix}{n:03d}"
+    while registry_get_activity(p["registry"], candidate) is not None:
         n += 1
-    return f"A{n:03d}"
+        candidate = f"{prefix}{n:03d}"
+    return candidate
 
 
 def project_activity_by_id(p, activity_id):
