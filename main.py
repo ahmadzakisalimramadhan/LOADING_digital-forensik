@@ -213,15 +213,15 @@ def main():
 
 
 class ForensicWorkbench:
-    APP_BG = "#081426"
-    SURFACE = "#0d1e38"
-    SURFACE_SOFT = "#112a48"
-    INK = "#edf6ff"
-    MUTED = "#91b3d6"
-    BORDER = "#1f4972"
-    NAVY = "#071424"
-    BLUE = "#4da3ff"
-    TEAL = "#38a9ff"
+    APP_BG = "#F7F7F5"
+    SURFACE = "#ffffff"
+    SURFACE_SOFT = "#fbfbf9"
+    INK = "#273332"
+    MUTED = "#717d7c"
+    BORDER = "#e6e6e2"
+    NAVY = "#253c39"
+    BLUE = "#0f766e"
+    TEAL = "#0f766e"
 
     def __init__(self, root):
         self.root = root
@@ -235,7 +235,7 @@ class ForensicWorkbench:
         self.hovered_node = None
         self.animation_job = None
         self.zoom_level = 1.0
-        self.dark_mode = True
+        self.dark_mode = False
 
         root.title("Digital Forensic Timeline Simulator - Forensic Workbench")
         root.geometry("1360x820")
@@ -397,12 +397,12 @@ class ForensicWorkbench:
             cursor="hand2",
         ).pack(side="left")
 
-        notice = tk.Frame(main_area, bg="#102b4c", padx=15, pady=7)
+        notice = tk.Frame(main_area, bg="#fff4d8", padx=15, pady=7)
         notice.pack(fill="x", padx=18, pady=(9, 0))
-        tk.Label(notice, text="[ SIMULATION MODE ]", fg="#64b5ff", bg="#102b4c",
+        tk.Label(notice, text="[ SIMULATION MODE ]", fg="#956500", bg="#fff4d8",
                  font=("Segoe UI", 8, "bold")).pack(side="left")
         tk.Label(notice, text="CATATAN: Seluruh data, sistem, dan bukti pada workspace ini bersifat simulasi.",
-                 fg="#a8c8e8", bg="#102b4c", font=("Segoe UI", 8)).pack(side="left", padx=10)
+                 fg="#745715", bg="#fff4d8", font=("Segoe UI", 8)).pack(side="left", padx=10)
 
         tab_strip = tk.Frame(main_area, bg=self.APP_BG)
         tab_strip.pack(fill="x", padx=18, pady=(8, 0))
@@ -975,22 +975,37 @@ class ForensicWorkbench:
         popup = tk.Toplevel(self.root)
         popup.title("Tambah aktivitas simulasi")
         popup.transient(self.root)
-        popup.geometry("460x520")
+        popup.geometry("560x680")
         popup.resizable(False, False)
         popup.configure(bg=self.SURFACE)
         popup.grab_set()
 
         tk.Label(popup, text="Tambah aktivitas", fg=self.INK, bg=self.SURFACE,
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=18, pady=(16, 12))
+        tk.Label(
+            popup,
+            text="Isi semua pilihan utama, lalu pilih file yang terlibat bila ada.",
+            fg=self.MUTED,
+            bg=self.SURFACE,
+            font=("Segoe UI", 9),
+        ).pack(anchor="w", padx=18, pady=(0, 10))
 
         timestamp_var = tk.StringVar()
         device_var = tk.StringVar()
-        action_var = tk.StringVar(value=VALID_ACTIONS[0])
+        action_var = tk.StringVar(value="Akses / dibuka")
         description_var = tk.StringVar()
         account_var = tk.StringVar()
-        devices = list(self.project["registry"]["devices"])
-        files = list(self.project["registry"]["files"])
-        accounts = list(self.project.get("accounts", {}).keys())
+        devices = self.project["registry"]["devices"]
+        files = self.project["registry"]["files"]
+        accounts = self.project.get("accounts", {})
+        action_labels = {
+            "access": "Akses",
+            "create": "Dibuat",
+            "delete": "Dihapus",
+            "modify": "Diubah",
+            "open": "Dibuka",
+            "transfer": "Dipindahkan / disalin",
+        }
         next_id = project_next_activity_id(self.project)
         timestamp_var.set("2026-12-05 12:30")
 
@@ -998,43 +1013,67 @@ class ForensicWorkbench:
                  bg=self.SURFACE, font=("Consolas", 8, "bold")).pack(
                      anchor="w", padx=18, pady=(0, 8))
 
-        tk.Label(popup, text="Timestamp (YYYY-MM-DD HH:MM)", fg=self.MUTED,
-                 bg=self.SURFACE, font=("Segoe UI", 8)).pack(anchor="w", padx=18)
+        tk.Label(popup, text="Tanggal dan waktu", fg=self.MUTED,
+                 bg=self.SURFACE, font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=18)
         tk.Entry(popup, textvariable=timestamp_var, bg=self.SURFACE_SOFT,
                  fg=self.INK, relief="flat", highlightthickness=1,
                  highlightbackground=self.BORDER, highlightcolor=self.TEAL).pack(
                      fill="x", padx=18, pady=(3, 10), ipady=5)
+        tk.Label(popup, text="Format: YYYY-MM-DD HH:MM  Contoh: 2026-12-05 12:30",
+                 fg=self.MUTED, bg=self.SURFACE, font=("Segoe UI", 8)).pack(
+                     anchor="w", padx=18, pady=(0, 6))
 
-        if accounts:
-            tk.Label(popup, text="Akun", fg=self.MUTED, bg=self.SURFACE,
-                     font=("Segoe UI", 8)).pack(anchor="w", padx=18)
-            ttk.Combobox(popup, textvariable=account_var, values=accounts,
+        account_labels = {
+            f"{account_id} · {item['name']}": account_id
+            for account_id, item in accounts.items()
+        }
+        if account_labels:
+            tk.Label(popup, text="Akun yang melakukan aktivitas", fg=self.MUTED,
+                     bg=self.SURFACE, font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=18)
+            ttk.Combobox(popup, textvariable=account_var, values=list(account_labels),
                          state="readonly").pack(fill="x", padx=18, pady=(3, 10))
-            account_var.set(accounts[0])
+            account_var.set(next(iter(account_labels)))
 
-        tk.Label(popup, text="Perangkat", fg=self.MUTED, bg=self.SURFACE,
-                 font=("Segoe UI", 8)).pack(anchor="w", padx=18)
-        ttk.Combobox(popup, textvariable=device_var, values=devices,
+        device_labels = {
+            f"{device_id} · {item['name']}": device_id
+            for device_id, item in devices.items()
+        }
+        tk.Label(popup, text="Perangkat yang digunakan", fg=self.MUTED,
+                 bg=self.SURFACE, font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=18)
+        ttk.Combobox(popup, textvariable=device_var, values=list(device_labels),
                      state="readonly").pack(fill="x", padx=18, pady=(3, 10))
-        if devices:
-            device_var.set(devices[0])
+        if device_labels:
+            device_var.set(next(iter(device_labels)))
 
-        tk.Label(popup, text="Aksi", fg=self.MUTED, bg=self.SURFACE,
-                 font=("Segoe UI", 8)).pack(anchor="w", padx=18)
-        ttk.Combobox(popup, textvariable=action_var, values=list(VALID_ACTIONS),
+        action_label_to_id = {label: action for action, label in action_labels.items()}
+        tk.Label(popup, text="Apa yang terjadi?", fg=self.MUTED,
+                 bg=self.SURFACE, font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=18)
+        ttk.Combobox(popup, textvariable=action_var, values=list(action_label_to_id),
                      state="readonly").pack(fill="x", padx=18, pady=(3, 10))
 
-        tk.Label(popup, text="File terkait (Ctrl untuk memilih banyak)", fg=self.MUTED,
-                 bg=self.SURFACE, font=("Segoe UI", 8)).pack(anchor="w", padx=18)
-        file_list = tk.Listbox(popup, selectmode="multiple", height=5,
-                               bg=self.SURFACE_SOFT, fg=self.INK, relief="flat",
-                               highlightthickness=1, highlightbackground=self.BORDER)
-        file_list.pack(fill="x", padx=18, pady=(3, 10))
-        for file_id in files:
-            file_list.insert("end", file_id)
+        tk.Label(popup, text="File atau bukti yang terlibat (boleh lebih dari satu)", fg=self.MUTED,
+                 bg=self.SURFACE, font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=18)
+        file_checks = tk.Frame(popup, bg=self.SURFACE_SOFT, highlightthickness=1,
+                               highlightbackground=self.BORDER)
+        file_checks.pack(fill="x", padx=18, pady=(3, 10))
+        file_vars = {}
+        for file_id, item in files.items():
+            var = tk.BooleanVar(value=False)
+            file_vars[file_id] = var
+            tk.Checkbutton(
+                file_checks,
+                text=f"{file_id} · {item['name']}",
+                variable=var,
+                bg=self.SURFACE_SOFT,
+                fg=self.INK,
+                selectcolor=self.SURFACE,
+                activebackground=self.SURFACE_SOFT,
+                activeforeground=self.INK,
+                anchor="w",
+            ).pack(fill="x", padx=10, pady=3)
 
-        tk.Label(popup, text="Deskripsi", fg=self.MUTED, bg=self.SURFACE,
-                 font=("Segoe UI", 8)).pack(anchor="w", padx=18)
+        tk.Label(popup, text="Catatan singkat", fg=self.MUTED,
+                 bg=self.SURFACE, font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=18)
         tk.Entry(popup, textvariable=description_var, bg=self.SURFACE_SOFT,
                  fg=self.INK, relief="flat", highlightthickness=1,
                  highlightbackground=self.BORDER, highlightcolor=self.TEAL).pack(
@@ -1048,34 +1087,43 @@ class ForensicWorkbench:
             if not is_valid_timestamp(timestamp):
                 message.configure(text="Timestamp harus berformat YYYY-MM-DD HH:MM.")
                 return
-            if not device_var.get():
+            device_label = device_var.get().strip()
+            if not device_label or device_label not in device_labels:
                 message.configure(text="Pilih perangkat untuk aktivitas.")
                 return
-            selected_files = [files[index] for index in file_list.curselection()]
+            action_label = action_var.get().strip()
+            if action_label not in action_label_to_id:
+                message.configure(text="Pilih aksi yang valid.")
+                return
+            account_label = account_var.get().strip()
+            if account_label and account_label not in account_labels:
+                message.configure(text="Pilih akun yang valid.")
+                return
+            selected_files = [
+                file_id for file_id, var in file_vars.items() if var.get()
+            ]
             try:
                 activity = make_activity(
                     project_next_activity_id(self.project),
                     timestamp,
-                    device_var.get(),
-                    action_var.get(),
+                    device_labels[device_label],
+                    action_label_to_id[action_label],
                     selected_files,
                     description_var.get().strip(),
                 )
-                if account_var.get():
-                    activity["account_id"] = account_var.get()
+                if account_label:
+                    activity["account_id"] = account_labels[account_label]
                 project_add_activity(self.project, activity)
-                if account_var.get():
-                    graph_add_relation(
-                        self.project["graph"],
-                        account_var.get(),
-                        activity["activity_id"],
-                        "menggunakan akun",
-                    )
                 stack_push(self.project["analysis_stack"], f"Aktivitas {activity['activity_id']} ditambahkan")
             except (ValueError, KeyError, TypeError) as error:
                 message.configure(text=str(error))
                 return
             popup.destroy()
+            messagebox.showinfo(
+                "Aktivitas berhasil ditambahkan",
+                f"Aktivitas {activity['activity_id']} sudah disimpan dan ditampilkan pada timeline.",
+                parent=self.root,
+            )
             self.timeline_search.set("")
             self.timeline_start.set("")
             self.timeline_end.set("")

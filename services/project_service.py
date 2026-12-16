@@ -50,13 +50,20 @@ def project_add_file(p, file_item):
 
 def project_add_activity(p, act):
     """Menambahkan aktivitas ke timeline, registry, dan graph."""
+    account_id = act.get("account_id")
+    if account_id and account_id not in p.get("accounts", {}):
+        raise ValueError(f"akun {account_id} tidak ditemukan")
     registry_add_activity(p["registry"], act)
     bst_insert(p["timeline"], act["timestamp"], act)
+    if "time_index" in p:
+        bst_insert(p["time_index"], act["timestamp"], act)
     dll_append_sorted(p["ordered"], act, key=lambda x: x["timestamp"])
     graph_add_vertex(p["graph"], act["activity_id"])
     graph_add_relation(p["graph"], act["activity_id"], act["device_id"], "dilakukan pada")
     for fid in act["file_ids"]:
         graph_add_relation(p["graph"], act["activity_id"], fid, "menyentuh")
+    if account_id:
+        graph_add_relation(p["graph"], account_id, act["activity_id"], "menggunakan akun")
     stack_push(p["history"], f"tambah aktivitas {act['activity_id']}")
 
 
