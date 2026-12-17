@@ -24,7 +24,7 @@ from services.artifact_registry import (
 from services.project_service import (
     project_activities_at, project_activities_between, project_activity_by_id,
     project_add_activity, project_chronology, project_navigate, project_new,
-    project_next_activity_id, project_recent_history, project_related, project_traverse,
+    project_navigate_step, project_next_activity_id, project_recent_history, project_related, project_traverse,
 )
 from structures.array_list import al_to_list
 from structures.graph import graph_add_relation
@@ -844,95 +844,149 @@ class ForensicWorkbench:
             value_label.configure(text=str(getter()))
 
     def build_timeline_tab(self):
-        title = tk.Frame(self.timeline_tab, bg=self.SURFACE)
-        title.pack(fill="x", padx=18, pady=(16, 8))
-        tk.Label(title, text="Timeline aktivitas", fg=self.INK, bg=self.SURFACE,
-                 font=("Segoe UI", 17, "bold")).pack(side="left")
-        tk.Button(
-            title,
-            text="+ Tambah aktivitas",
-            command=self.open_add_activity,
-            bg=self.TEAL,
-            fg="#ffffff",
-            activebackground="#0b625c",
-            relief="flat",
-            font=("Segoe UI", 8, "bold"),
-            padx=12,
-            pady=6,
-            cursor="hand2",
-        ).pack(side="right")
-        tk.Button(
-            title,
-            text="Ekspor CSV",
-            command=self.export_timeline,
-            bg=self.TEAL,
-            fg="#ffffff",
-            activebackground="#0b625c",
-            relief="flat",
-            font=("Segoe UI", 8, "bold"),
-            padx=12,
-            pady=6,
-            cursor="hand2",
-        ).pack(side="right")
-        tk.Label(title, text="05 DEC 2026  ·  16 EVENTS", fg=self.MUTED,
-                 bg=self.SURFACE, font=("Consolas", 8)).pack(side="right", padx=(0, 12))
-        toolbar = tk.Frame(self.timeline_tab, bg=self.SURFACE)
-        toolbar.pack(fill="x", padx=18, pady=(0, 8))
         self.timeline_search = tk.StringVar()
-        search = tk.Entry(toolbar, textvariable=self.timeline_search, width=30,
-                          bg=self.SURFACE_SOFT, fg=self.INK,
-                          insertbackground=self.TEAL, relief="flat",
-                          highlightthickness=1, highlightbackground=self.BORDER,
-                          highlightcolor=self.TEAL)
-        search.pack(side="left", ipady=6)
         self.timeline_start = tk.StringVar()
         self.timeline_end = tk.StringVar()
-        tk.Label(toolbar, text="Dari", fg=self.MUTED, bg=self.SURFACE,
-                 font=("Segoe UI", 8)).pack(side="left", padx=(12, 4))
-        start_entry = tk.Entry(toolbar, textvariable=self.timeline_start, width=17,
-                               bg=self.SURFACE_SOFT, fg=self.INK, relief="flat",
-                               highlightthickness=1, highlightbackground=self.BORDER,
-                               highlightcolor=self.TEAL)
-        start_entry.pack(side="left", ipady=5)
-        tk.Label(toolbar, text="Sampai", fg=self.MUTED, bg=self.SURFACE,
-                 font=("Segoe UI", 8)).pack(side="left", padx=(8, 4))
-        end_entry = tk.Entry(toolbar, textvariable=self.timeline_end, width=17,
-                             bg=self.SURFACE_SOFT, fg=self.INK, relief="flat",
-                             highlightthickness=1, highlightbackground=self.BORDER,
-                             highlightcolor=self.TEAL)
-        end_entry.pack(side="left", ipady=5)
-        tk.Button(
-            toolbar,
-            text="Reset",
-            command=self.reset_timeline_filters,
-            bg=self.SURFACE_SOFT,
-            fg=self.INK,
-            activebackground=self.BORDER,
-            relief="flat",
-            font=("Segoe UI", 8),
-            padx=8,
-            pady=5,
-            cursor="hand2",
-        ).pack(side="left", padx=(8, 0))
-        self.timeline_count = tk.Label(toolbar, text="", fg=self.MUTED,
-                                       bg=self.SURFACE, font=("Segoe UI", 8))
-        self.timeline_count.pack(side="right")
+        self.timeline_count = tk.StringVar(value="0 EVENTS")
+        self.timeline_current_id = None
 
-        canvas_frame = tk.Frame(self.timeline_tab, bg=self.SURFACE,
-                                highlightbackground=self.BORDER, highlightthickness=1)
-        canvas_frame.pack(fill="both", expand=True, padx=18, pady=(0, 14))
-        self.timeline_canvas = tk.Canvas(
-            canvas_frame,
-            bg=self.SURFACE,
-            highlightthickness=0,
-            scrollregion=(0, 0, 1280, 570),
+        left = tk.Frame(self.timeline_tab, bg=self.SURFACE, width=330)
+        left.pack(side="left", fill="y", padx=(14, 8), pady=14)
+        left.pack_propagate(False)
+
+        tk.Label(left, text="1. Tambah Aktivitas Simulasi", fg=self.INK,
+                 bg=self.SURFACE, font=("Segoe UI", 11, "bold")).pack(
+                     anchor="w", padx=12, pady=(12, 10))
+
+        fields = (
+            ("ID Aktivitas (contoh: E17)", "activity"),
+            ("Timestamp (YYYY-MM-DD HH:MM)", "timestamp"),
+            ("Jenis Aksi (Akses/Ubah/Salin/Hapus)", "action"),
         )
-        self.timeline_canvas.pack(fill="both", expand=True)
-        search.bind("<KeyRelease>", lambda _event: self.refresh_timeline())
-        start_entry.bind("<KeyRelease>", lambda _event: self.refresh_timeline())
-        end_entry.bind("<KeyRelease>", lambda _event: self.refresh_timeline())
-        self.timeline_canvas.bind("<B1-Motion>", self.drag_timeline_scrubber)
-        self.timeline_canvas.bind("<Button-1>", self.drag_timeline_scrubber)
+        self.timeline_activity_var = tk.StringVar(value=project_next_activity_id(self.project))
+        self.timeline_timestamp_var = tk.StringVar(value="2026-11-21 16:00")
+        self.timeline_action_var = tk.StringVar(value="Akses")
+        for label, key in fields:
+            tk.Label(left, text=label, fg=self.MUTED, bg=self.SURFACE,
+                     font=("Segoe UI", 8)).pack(anchor="w", padx=12, pady=(6, 2))
+            var = getattr(self, f"timeline_{key}_var")
+            tk.Entry(left, textvariable=var, bg=self.SURFACE_SOFT, fg=self.INK,
+                     relief="flat", highlightthickness=1,
+                     highlightbackground=self.BORDER, highlightcolor=self.TEAL).pack(
+                         fill="x", padx=12, ipady=5)
+
+        tk.Label(left, text="Perangkat (Device ID)", fg=self.MUTED,
+                 bg=self.SURFACE, font=("Segoe UI", 8)).pack(anchor="w", padx=12, pady=(8, 2))
+        self.timeline_device_var = tk.StringVar(value="D01")
+        ttk.Combobox(left, textvariable=self.timeline_device_var,
+                     values=("D01", "D02", "D03"), state="readonly").pack(
+                         fill="x", padx=12)
+
+        tk.Label(left, text="File Artefak (File ID)", fg=self.MUTED,
+                 bg=self.SURFACE, font=("Segoe UI", 8)).pack(anchor="w", padx=12, pady=(8, 2))
+        self.timeline_file_var = tk.StringVar(value="F01")
+        ttk.Combobox(left, textvariable=self.timeline_file_var,
+                     values=("F01", "F02", "F03", "F04", "F05"), state="readonly").pack(
+                         fill="x", padx=12)
+
+        tk.Label(left, text="Akun Simulasi (contoh: ACC01)", fg=self.MUTED,
+                 bg=self.SURFACE, font=("Segoe UI", 8)).pack(anchor="w", padx=12, pady=(8, 2))
+        self.timeline_account_var = tk.StringVar(value="ACC01")
+        ttk.Combobox(left, textvariable=self.timeline_account_var,
+                     values=("ACC01", "ACC02"), state="readonly").pack(
+                         fill="x", padx=12)
+
+        tk.Label(left, text="Keterangan Aktivitas", fg=self.MUTED,
+                 bg=self.SURFACE, font=("Segoe UI", 8)).pack(anchor="w", padx=12, pady=(8, 2))
+        self.timeline_description_var = tk.StringVar()
+        tk.Entry(left, textvariable=self.timeline_description_var, bg=self.SURFACE_SOFT,
+                 fg=self.INK, relief="flat", highlightthickness=1,
+                 highlightbackground=self.BORDER, highlightcolor=self.TEAL).pack(
+                     fill="x", padx=12, ipady=5)
+
+        tk.Button(left, text="Simpan ke Kronologi & Graph",
+                  command=self.add_timeline_activity,
+                  bg=self.TEAL, fg="#ffffff", activebackground="#0b625c",
+                  relief="flat", font=("Segoe UI", 9, "bold"), pady=7,
+                  cursor="hand2").pack(fill="x", padx=12, pady=(14, 10))
+
+        meta = tk.Frame(left, bg=self.SURFACE)
+        meta.pack(fill="x", padx=12, pady=(2, 8))
+        tk.Button(meta, text="+ Registrasi Berkas", command=self.open_add_activity,
+                  bg=self.TEAL, fg="#ffffff", relief="flat",
+                  font=("Segoe UI", 8, "bold"), pady=5).pack(side="left", fill="x", expand=True)
+        tk.Button(meta, text="+ Perangkat", command=self.open_add_activity,
+                  bg=self.NAVY, fg="#ffffff", relief="flat",
+                  font=("Segoe UI", 8, "bold"), pady=5).pack(side="left", fill="x", expand=True, padx=(6, 0))
+        tk.Button(meta, text="+ File Artefak", command=self.open_add_activity,
+                  bg="#7a6da8", fg="#ffffff", relief="flat",
+                  font=("Segoe UI", 8, "bold"), pady=5).pack(side="left", fill="x", expand=True, padx=(6, 0))
+
+        right = tk.Frame(self.timeline_tab, bg=self.SURFACE)
+        right.pack(side="left", fill="both", expand=True, padx=(8, 14), pady=14)
+
+        nav_card = tk.Frame(right, bg=self.SURFACE_SOFT,
+                            highlightbackground=self.BORDER, highlightthickness=1)
+        nav_card.pack(fill="x")
+        tk.Label(nav_card, text="Navigasi Node Doubly Linked List (Prev ⇄ Current ⇄ Next)",
+                 fg="#956500", bg=self.SURFACE_SOFT, font=("Segoe UI", 9, "bold")).pack(
+                     anchor="w", padx=12, pady=(10, 8))
+        nav_buttons = tk.Frame(nav_card, bg=self.SURFACE_SOFT)
+        nav_buttons.pack(fill="x", padx=12, pady=(0, 10))
+        tk.Button(nav_buttons, text="◀ Previous", command=lambda: self.navigate_timeline(-1),
+                  bg=self.SURFACE, fg=self.INK, relief="flat",
+                  font=("Segoe UI", 8, "bold"), padx=10, pady=5).pack(side="left")
+        tk.Button(nav_buttons, text="Next ▶", command=lambda: self.navigate_timeline(1),
+                  bg=self.SURFACE, fg=self.INK, relief="flat",
+                  font=("Segoe UI", 8, "bold"), padx=10, pady=5).pack(side="right")
+
+        nodes = tk.Frame(nav_card, bg=self.SURFACE_SOFT)
+        nodes.pack(fill="x", padx=12, pady=(0, 12))
+        self.timeline_prev_label = tk.Label(nodes, text="PREV\nNone (Head)", bg=self.SURFACE,
+                                            fg=self.MUTED, justify="left", anchor="nw",
+                                            padx=10, pady=8)
+        self.timeline_prev_label.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.timeline_current_label = tk.Label(nodes, text="CURRENT NODE (ACTIVE)",
+                                               bg="#fff4d8", fg=self.INK, justify="left",
+                                               anchor="nw", padx=10, pady=8)
+        self.timeline_current_label.pack(side="left", fill="x", expand=True, padx=6)
+        self.timeline_next_label = tk.Label(nodes, text="NEXT\nNone (Tail)", bg=self.SURFACE,
+                                            fg=self.MUTED, justify="left", anchor="nw",
+                                            padx=10, pady=8)
+        self.timeline_next_label.pack(side="left", fill="x", expand=True, padx=(6, 0))
+
+        table_card = tk.Frame(right, bg=self.SURFACE,
+                              highlightbackground=self.BORDER, highlightthickness=1)
+        table_card.pack(fill="both", expand=True, pady=(10, 0))
+        table_title = tk.Frame(table_card, bg=self.SURFACE)
+        table_title.pack(fill="x", padx=10, pady=(8, 6))
+        tk.Label(table_title, text="Kronologi Aktivitas Terurut (Array List & DLL)",
+                 fg=self.INK, bg=self.SURFACE, font=("Segoe UI", 9, "bold")).pack(side="left")
+        tk.Button(table_title, text="Ekspor Ringkasan Temuan (.csv)",
+                  command=self.export_timeline, bg=self.TEAL, fg="#ffffff",
+                  relief="flat", font=("Segoe UI", 8, "bold"), padx=8, pady=4).pack(side="right")
+        tk.Label(table_title, textvariable=self.timeline_count,
+                 fg=self.MUTED, bg=self.SURFACE, font=("Segoe UI", 8)).pack(side="right", padx=8)
+
+        frame = tk.Frame(table_card, bg=self.SURFACE)
+        frame.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        columns = ("id", "timestamp", "device", "action", "file", "account", "description")
+        tree = ttk.Treeview(frame, columns=columns, show="headings")
+        headings = (
+            ("id", "ID", 58), ("timestamp", "TIMESTAMP", 135),
+            ("device", "PERANGKAT", 82), ("action", "AKSI", 72),
+            ("file", "FILE", 70), ("account", "AKUN", 65),
+            ("description", "KETERANGAN SIMULASI", 220),
+        )
+        for key, label, width in headings:
+            tree.heading(key, text=label)
+            tree.column(key, width=width, anchor="w", stretch=True)
+        tree.pack(side="left", fill="both", expand=True)
+        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        scrollbar.pack(side="right", fill="y")
+        tree.configure(yscrollcommand=scrollbar.set)
+        tree.bind("<<TreeviewSelect>>", self.on_timeline_select)
+        self.timeline_tree = tree
         self.refresh_timeline()
 
     def get_filtered_timeline(self):
@@ -1202,91 +1256,142 @@ class ForensicWorkbench:
         )
 
     def refresh_timeline(self):
-        canvas = self.timeline_canvas
-        canvas.delete("all")
         rows = self.get_filtered_timeline()
-        if not rows:
-            self.timeline_count.configure(text="0 RECORDS")
-            canvas.create_text(520, 200, text="Tidak ada event yang cocok dengan pencarian.",
-                               fill=self.MUTED, font=("Segoe UI", 10))
+        tree = getattr(self, "timeline_tree", None)
+        if tree is None:
             return
+        for item in tree.get_children(""):
+            tree.delete(item)
 
-        start_time = rows[0][0]
-        start_minutes = int(start_time[11:13]) * 60 + int(start_time[14:16])
-        latest_minutes = int(rows[-1][0][11:13]) * 60 + int(rows[-1][0][14:16])
-        x_origin, scale = 150, 4.7
-        timeline_width = x_origin + max(0, latest_minutes - start_minutes) * scale + 100
-        canvas.configure(scrollregion=(0, 0, timeline_width, 540))
-        canvas.create_text(20, 32, text="WAKTU", anchor="w", fill=self.MUTED,
-                           font=("Segoe UI", 8, "bold"))
-        for tick in range(start_minutes - start_minutes % 30, latest_minutes + 1, 30):
-            x = x_origin + (tick - start_minutes) * scale
-            if x < x_origin:
-                continue
-            hour, minute = divmod(tick, 60)
-            canvas.create_line(x, 58, x, 430, fill=self.BORDER, dash=(2, 4))
-            canvas.create_text(x, 42, text=f"{hour:02d}:{minute:02d}", fill=self.MUTED,
-                               font=("Consolas", 8))
+        for index, (timestamp, activity) in enumerate(rows):
+            tree.insert(
+                "", "end",
+                iid=activity["activity_id"],
+                values=(
+                    activity["activity_id"],
+                    timestamp,
+                    activity["device_id"],
+                    activity["action"].capitalize(),
+                    ", ".join(activity["file_ids"]) or "-",
+                    activity.get("account_id", "-"),
+                    activity["description"] or "-",
+                ),
+                tags=("even" if index % 2 == 0 else "odd",),
+            )
+        tree.tag_configure("odd", background=self.SURFACE_SOFT)
+        tree.tag_configure("even", background=self.SURFACE)
+        self.timeline_count.set(f"{len(rows)} EVENTS")
 
-        lane_devices = ("D01", "D02", "D03")
-        lane_y = {"D01": 115, "D02": 240, "D03": 365}
-        lane_labels = {"D01": "Laptop Kerja", "D02": "Ponsel Android", "D03": "Flash Drive"}
-        palette = (
-            {"D01": "#24272d", "D02": "#272a30", "D03": "#2a2d32"}
-            if self.dark_mode
-            else {"D01": "#e9eef8", "D02": "#e8f2f6", "D03": "#edf3ee"}
+        if rows:
+            if self.timeline_current_id not in {activity["activity_id"] for _timestamp, activity in rows}:
+                self.timeline_current_id = rows[0][1]["activity_id"]
+            self.update_timeline_navigation()
+
+    def update_timeline_navigation(self):
+        if not getattr(self, "timeline_current_id", None):
+            rows = project_chronology(self.project)
+            if rows:
+                self.timeline_current_id = rows[0][1]["activity_id"]
+        result = project_navigate(self.project, self.timeline_current_id)
+        if result is None:
+            self.timeline_prev_label.configure(text="PREV\nNone (Head)", fg=self.MUTED)
+            self.timeline_current_label.configure(text="CURRENT NODE (ACTIVE)\nTidak ditemukan",
+                                                   fg=self.INK)
+            self.timeline_next_label.configure(text="NEXT\nNone (Tail)", fg=self.MUTED)
+            return
+        prev_activity, next_activity = result
+        current = project_activity_by_id(self.project, self.timeline_current_id)
+
+        def format_node(activity):
+            if not activity:
+                return "None (Head)"
+            return f"[{activity['activity_id']}] {activity['timestamp']}\nD{activity['device_id'][1:]}  |  {activity['account_id'] if activity.get('account_id') else '-'}  |  {activity['action'].capitalize()}\n{activity['description'] or '-'}"
+
+        self.timeline_prev_label.configure(
+            text=f"PREVIOUS NODE\n{format_node(prev_activity)}",
+            fg=self.MUTED,
         )
-        for device in lane_devices:
-            y = lane_y[device]
-            canvas.create_rectangle(8, y - 10, timeline_width - 12, y + 97,
-                                   fill=palette[device], outline="")
-            canvas.create_text(20, y + 10, text=device, fill=self.INK, anchor="w",
-                               font=("Consolas", 9, "bold"))
-            canvas.create_text(20, y + 29, text=lane_labels[device], fill=self.MUTED,
-                               anchor="w", font=("Segoe UI", 7))
-            canvas.create_line(x_origin, y + 51, timeline_width - 20, y + 51,
-                               fill="#c6d0dc", width=1)
+        if current:
+            self.timeline_current_label.configure(
+                text=f"CURRENT NODE (ACTIVE)\n[{current['activity_id']}] {current['timestamp']}\n"
+                     f"{current['device_id']}  |  {current.get('account_id', '-')}  |  {current['action'].capitalize()}\n"
+                     f"{current['description'] or '-'}",
+                fg=self.INK,
+            )
+        self.timeline_next_label.configure(
+            text=f"NEXT NODE\n{format_node(next_activity)}",
+            fg=self.MUTED,
+        )
 
-        lane_slot = {device: 0 for device in lane_devices}
-        for timestamp, activity in rows:
-            minutes = int(timestamp[11:13]) * 60 + int(timestamp[14:16])
-            x = x_origin + (minutes - start_minutes) * scale
-            device = activity["device_id"]
-            slot = lane_slot[device] % 2
-            lane_slot[device] += 1
-            y = lane_y[device] + 20 + slot * 48
-            fill = "#ffffff" if not self.dark_mode else "#282b30"
-            outline = "#9bb6ae" if activity["action"] in ("transfer", "delete") else "#cbd5df"
-            canvas.create_rectangle(x, y, x + 70, y + 34, fill=fill,
-                                    outline=outline, width=1, tags=("event", activity["activity_id"]))
-            canvas.create_text(x + 5, y + 8, text=activity["activity_id"], anchor="w",
-                               fill=self.TEAL, font=("Consolas", 7, "bold"))
-            canvas.create_text(x + 5, y + 23, text=activity["action"], anchor="w",
-                               fill=self.INK, font=("Segoe UI", 7))
-            canvas.create_line(x, lane_y[device] + 51, x, y + 17,
-                               fill="#b9c5d1", dash=(2, 2))
+    def on_timeline_select(self, _event=None):
+        tree = self.timeline_tree
+        selected = tree.selection()
+        if selected:
+            self.timeline_current_id = selected[0]
+            self.update_timeline_navigation()
 
-        canvas.create_text(20, 492, text="SCRUBBER", anchor="w", fill=self.MUTED,
-                           font=("Segoe UI", 8, "bold"))
-        canvas.create_line(x_origin, 492, timeline_width - 20, 492,
-                           fill=self.BORDER, width=4, tags="scrub_track")
-        scrub_x = getattr(self, "scrubber_x", x_origin)
-        scrub_x = min(timeline_width - 20, max(x_origin, scrub_x))
-        self.scrubber_line = canvas.create_line(scrub_x, 58, scrub_x, 492,
-                                                fill=self.TEAL, width=2, tags="scrubber")
-        self.scrubber_knob = canvas.create_oval(scrub_x - 7, 485, scrub_x + 7, 499,
-                                                 fill=self.TEAL, outline=self.SURFACE,
-                                                 width=2, tags="scrubber")
-        self.scrubber_x = scrub_x
-        self.timeline_count.configure(text=f"{len(rows)} EVENTS  ·  DRAG TO SCRUB")
+    def navigate_timeline(self, direction):
+        if not getattr(self, "timeline_current_id", None):
+            return
+        target = project_navigate_step(
+            self.project, self.timeline_current_id, direction
+        )
+        if target:
+            self.timeline_current_id = target["activity_id"]
+            self.timeline_tree.selection_set(target["activity_id"])
+            self.timeline_tree.see(target["activity_id"])
+            self.update_timeline_navigation()
 
-    def drag_timeline_scrubber(self, event):
-        x = self.timeline_canvas.canvasx(event.x)
-        self.scrubber_x = min(1500, max(150, x))
-        self.timeline_canvas.coords(self.scrubber_line, self.scrubber_x, 58,
-                                    self.scrubber_x, 492)
-        self.timeline_canvas.coords(self.scrubber_knob, self.scrubber_x - 7, 485,
-                                    self.scrubber_x + 7, 499)
+    def add_timeline_activity(self):
+        activity_id = self.timeline_activity_var.get().strip() or project_next_activity_id(self.project)
+        timestamp = self.timeline_timestamp_var.get().strip()
+        action_text = self.timeline_action_var.get().strip().lower()
+        action_map = {
+            "akses": "access",
+            "dibuka": "open",
+            "buat": "create",
+            "dibuat": "create",
+            "ubah": "modify",
+            "diubah": "modify",
+            "salin": "transfer",
+            "dipindahkan": "transfer",
+            "hapus": "delete",
+            "dihapus": "delete",
+        }
+        action = action_map.get(action_text)
+        if not is_valid_timestamp(timestamp):
+            messagebox.showerror("Timestamp tidak valid",
+                                 "Gunakan format YYYY-MM-DD HH:MM.",
+                                 parent=self.root)
+            return
+        if not action:
+            messagebox.showerror("Aksi tidak valid",
+                                 "Pilihan: Akses, Dibuat, Dibuka, Diubah, Dipindahkan, Dihapus.",
+                                 parent=self.root)
+            return
+        activity = make_activity(
+            activity_id,
+            timestamp,
+            self.timeline_device_var.get(),
+            action,
+            [self.timeline_file_var.get()],
+            self.timeline_description_var.get().strip(),
+        )
+        activity["account_id"] = self.timeline_account_var.get()
+        try:
+            project_add_activity(self.project, activity)
+            stack_push(self.project["analysis_stack"], f"Tambah aktivitas {activity_id}")
+        except (ValueError, KeyError, TypeError) as error:
+            messagebox.showerror("Gagal menyimpan", str(error), parent=self.root)
+            return
+        self.timeline_current_id = activity_id
+        self.update_metrics()
+        self.refresh_history()
+        self.refresh_bst_tree()
+        self.refresh_inspector()
+        self.draw_graph(highlighted=set(self.active_path or []))
+        self.refresh_timeline()
+        self.timeline_activity_var.set(project_next_activity_id(self.project))
 
     def graph_vertices(self):
         return list(self.project["graph"]["adj"])
