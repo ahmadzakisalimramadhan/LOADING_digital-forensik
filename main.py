@@ -28,7 +28,7 @@ from services.project_service import (
 )
 from structures.array_list import al_to_list
 from structures.graph import graph_add_relation
-from structures.stack import stack_push, stack_to_list
+from structures.stack import stack_new, stack_pop, stack_push, stack_to_list
 
 MENU = """
 ========== DIGITAL FORENSIC TIMELINE SIMULATOR (SIMULASI) ==========
@@ -2079,32 +2079,95 @@ class ForensicWorkbench:
         self.draw_graph(highlighted=set(self.active_path or []))
 
     def build_bst_tab(self):
-        tk.Label(
-            self.bst_tab,
-            text="Indeks waktu",
-            fg=self.INK,
-            bg=self.SURFACE,
-            font=("Segoe UI", 16, "bold"),
-        ).pack(anchor="w", padx=18, pady=(16, 2))
-        tk.Label(
-            self.bst_tab,
-            text="Urut berdasarkan timestamp · klik header kolom untuk mengurutkan",
-            fg=self.MUTED,
-            bg=self.SURFACE,
-            font=("Segoe UI", 9),
-        ).pack(anchor="w", padx=18, pady=(0, 12))
+        title = tk.Frame(self.bst_tab, bg=self.SURFACE)
+        title.pack(fill="x", padx=18, pady=(16, 8))
+        tk.Label(title, text="Indeks Waktu", fg=self.INK, bg=self.SURFACE,
+                 font=("Segoe UI", 16, "bold")).pack(side="left")
+        tk.Label(title, text="Cari dan urutkan aktivitas berdasarkan waktu",
+                 fg=self.MUTED, bg=self.SURFACE, font=("Segoe UI", 9)).pack(
+                     side="left", padx=(12, 0))
+        tk.Button(title, text="Kembali ke data terbaru",
+                  command=self.show_latest_bst, bg=self.TEAL, fg="#ffffff",
+                  activebackground="#0b625c", relief="flat",
+                  font=("Segoe UI", 8, "bold"), padx=10, pady=5,
+                  cursor="hand2").pack(side="right")
+
+        summary = tk.Frame(self.bst_tab, bg=self.SURFACE)
+        summary.pack(fill="x", padx=18, pady=(0, 8))
+        self.bst_summary_labels = {}
+        for key, label, color in (
+            ("total", "SEMUA AKTIVITAS", self.TEAL),
+            ("earliest", "AKTIVITAS PALING AWAL", "#397a59"),
+            ("latest", "AKTIVITAS PALING AKHIR", "#a66b19"),
+            ("shown", "HASIL DITAMPILKAN", "#7163a8"),
+        ):
+            card = tk.Frame(summary, bg=self.SURFACE_SOFT, padx=12, pady=8,
+                            highlightbackground=self.BORDER, highlightthickness=1)
+            card.pack(side="left", fill="x", expand=True, padx=(0, 8))
+            value = tk.Label(card, text="-", fg=color, bg=self.SURFACE_SOFT,
+                             font=("Segoe UI", 11, "bold"), anchor="w")
+            value.pack(fill="x")
+            tk.Label(card, text=label, fg=self.MUTED, bg=self.SURFACE_SOFT,
+                     font=("Segoe UI", 7, "bold")).pack(anchor="w")
+            self.bst_summary_labels[key] = value
+
+        toolbar = tk.Frame(self.bst_tab, bg=self.SURFACE)
+        toolbar.pack(fill="x", padx=18, pady=(0, 8))
+        tk.Label(toolbar, text="Cari", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8, "bold")).pack(side="left")
+        self.bst_search = tk.StringVar()
+        search = tk.Entry(toolbar, textvariable=self.bst_search, width=26,
+                          bg=self.SURFACE_SOFT, fg=self.INK, relief="flat",
+                          highlightthickness=1, highlightbackground=self.BORDER,
+                          highlightcolor=self.TEAL)
+        search.pack(side="left", padx=(6, 10), ipady=5)
+        search.bind("<KeyRelease>", lambda _event: self.refresh_bst_tree())
+
+        tk.Label(toolbar, text="Jenis aksi", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8, "bold")).pack(side="left")
+        self.bst_action_filter = tk.StringVar(value="Semua")
+        action_combo = ttk.Combobox(
+            toolbar,
+            textvariable=self.bst_action_filter,
+            values=("Semua", "Akses", "Buat", "Buka", "Ubah", "Pindahkan", "Hapus"),
+            state="readonly",
+            width=14,
+        )
+        action_combo.pack(side="left", padx=(6, 10))
+        action_combo.bind("<<ComboboxSelected>>", lambda _event: self.refresh_bst_tree())
+
+        tk.Label(toolbar, text="Urutkan", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8, "bold")).pack(side="left")
+        self.bst_sort = tk.StringVar(value="Paling awal")
+        sort_combo = ttk.Combobox(
+            toolbar,
+            textvariable=self.bst_sort,
+            values=("Paling awal", "Paling akhir"),
+            state="readonly",
+            width=14,
+        )
+        sort_combo.pack(side="left", padx=(6, 10))
+        sort_combo.bind("<<ComboboxSelected>>", lambda _event: self.refresh_bst_tree())
+
+        tk.Button(toolbar, text="Atur ulang", command=self.reset_bst_filters,
+                  bg=self.SURFACE_SOFT, fg=self.INK, relief="flat",
+                  font=("Segoe UI", 8, "bold"), padx=10, pady=5,
+                  cursor="hand2").pack(side="right")
+
         frame = tk.Frame(self.bst_tab, bg=self.SURFACE,
                          highlightbackground=self.BORDER, highlightthickness=1)
         frame.pack(fill="both", expand=True, padx=18, pady=(0, 14))
-        tree = ttk.Treeview(frame, columns=("time", "id", "action", "device", "files"),
+        tree = ttk.Treeview(frame, columns=("time", "id", "action", "device", "file", "account", "description"),
                             show="headings")
         self.bst_tree = tree
         for key, title, width in (
-            ("time", "TIMESTAMP", 190),
-            ("id", "ACTIVITY ID", 130),
-            ("action", "ACTION", 150),
-            ("device", "DEVICE", 130),
-            ("files", "FILES", 220),
+            ("time", "WAKTU", 150),
+            ("id", "ID", 70),
+            ("action", "AKSI", 95),
+            ("device", "PERANGKAT", 90),
+            ("file", "FILE", 70),
+            ("account", "AKUN", 65),
+            ("description", "KETERANGAN", 240),
         ):
             tree.heading(
                 key,
@@ -2116,15 +2179,16 @@ class ForensicWorkbench:
         scrollbar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
         scrollbar.pack(side="right", fill="y")
         tree.configure(yscrollcommand=scrollbar.set)
-        for index, (timestamp, activity) in enumerate(project_chronology(self.project)):
-            tree.insert(
-                "", "end",
-                values=(timestamp, activity["activity_id"], activity["action"],
-                        activity["device_id"], ", ".join(activity["file_ids"]) or "-"),
-                tags=("even" if index % 2 == 0 else "odd",),
-            )
+        tree.bind("<<TreeviewSelect>>", self.open_selected_bst_activity)
         tree.tag_configure("odd", background=self.SURFACE_SOFT)
         tree.tag_configure("even", background=self.SURFACE)
+        tree.tag_configure("access", foreground="#397a59")
+        tree.tag_configure("create", foreground="#397a59")
+        tree.tag_configure("open", foreground="#526d88")
+        tree.tag_configure("modify", foreground="#a66b19")
+        tree.tag_configure("transfer", foreground="#7163a8")
+        tree.tag_configure("delete", foreground="#b42318")
+        self.refresh_bst_tree()
 
     def sort_tree_column(self, tree, column, reverse):
         data = [(tree.set(item, column), item) for item in tree.get_children("")]
@@ -2140,17 +2204,129 @@ class ForensicWorkbench:
         tree = self.bst_tree
         for item in tree.get_children(""):
             tree.delete(item)
-        for index, (timestamp, activity) in enumerate(project_chronology(self.project)):
+
+        rows = project_chronology(self.project)
+        query = getattr(self, "bst_search", tk.StringVar()).get().strip().lower()
+        action_filter = getattr(self, "bst_action_filter", tk.StringVar(value="Semua")).get()
+        action_labels = {
+            "Akses": "access",
+            "Buat": "create",
+            "Buka": "open",
+            "Ubah": "modify",
+            "Pindahkan": "transfer",
+            "Hapus": "delete",
+        }
+
+        filtered = []
+        for timestamp, activity in rows:
+            searchable = " ".join((
+                timestamp,
+                activity["activity_id"],
+                activity["action"],
+                activity["device_id"],
+                activity.get("account_id", ""),
+                ", ".join(activity["file_ids"]),
+                activity["description"],
+            )).lower()
+            if query and query not in searchable:
+                continue
+            if action_filter != "Semua" and activity["action"] != action_labels[action_filter]:
+                continue
+            filtered.append((timestamp, activity))
+
+        if getattr(self, "bst_sort", tk.StringVar(value="Paling awal")).get() == "Paling akhir":
+            filtered.reverse()
+
+        for index, (timestamp, activity) in enumerate(filtered):
             tree.insert(
                 "", "end",
-                values=(timestamp, activity["activity_id"], activity["action"],
-                        activity["device_id"], ", ".join(activity["file_ids"]) or "-"),
-                tags=("even" if index % 2 == 0 else "odd",),
+                iid=activity["activity_id"],
+                values=(
+                    timestamp,
+                    activity["activity_id"],
+                    activity["action"].capitalize(),
+                    activity["device_id"],
+                    ", ".join(activity["file_ids"]) or "-",
+                    activity.get("account_id", "-"),
+                    activity["description"] or "-",
+                ),
+                tags=("even" if index % 2 == 0 else "odd", activity["action"]),
             )
+        tree.tag_configure("odd", background=self.SURFACE_SOFT)
+        tree.tag_configure("even", background=self.SURFACE)
+
+        if hasattr(self, "bst_summary_labels"):
+            earliest = rows[0][0] if rows else "-"
+            latest = rows[-1][0] if rows else "-"
+            self.bst_summary_labels["total"].configure(text=str(len(rows)))
+            self.bst_summary_labels["earliest"].configure(text=earliest)
+            self.bst_summary_labels["latest"].configure(text=latest)
+            self.bst_summary_labels["shown"].configure(text=str(len(filtered)))
+
+    def reset_bst_filters(self):
+        self.bst_search.set("")
+        self.bst_action_filter.set("Semua")
+        self.bst_sort.set("Paling awal")
+        self.refresh_bst_tree()
+
+    def show_latest_bst(self):
+        rows = project_chronology(self.project)
+        if not rows:
+            return
+        self.reset_bst_filters()
+        self.bst_sort.set("Paling akhir")
+        self.refresh_bst_tree()
+        latest_id = rows[-1][1]["activity_id"]
+        self.bst_tree.selection_set(latest_id)
+        self.bst_tree.see(latest_id)
+
+    def open_selected_bst_activity(self, _event=None):
+        selected = self.bst_tree.selection()
+        if not selected:
+            return
+        activity = project_activity_by_id(self.project, selected[0])
+        if not activity:
+            return
+
+        popup = tk.Toplevel(self.root)
+        popup.title("Detail aktivitas")
+        popup.transient(self.root)
+        popup.geometry("460x300")
+        popup.configure(bg=self.SURFACE)
+        popup.grab_set()
+
+        tk.Label(popup, text=f"Detail {activity['activity_id']}",
+                 fg=self.INK, bg=self.SURFACE,
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=20, pady=(18, 12))
+
+        rows = (
+            ("Waktu", activity["timestamp"]),
+            ("Aksi", activity["action"].capitalize()),
+            ("Perangkat", activity["device_id"]),
+            ("Akun", activity.get("account_id", "-")),
+            ("File", ", ".join(activity["file_ids"]) or "-"),
+            ("Keterangan", activity["description"] or "-"),
+        )
+        detail = tk.Frame(popup, bg=self.SURFACE_SOFT, padx=12, pady=8,
+                          highlightbackground=self.BORDER, highlightthickness=1)
+        detail.pack(fill="x", padx=20)
+        for label, value in rows:
+            row = tk.Frame(detail, bg=self.SURFACE_SOFT)
+            row.pack(fill="x", pady=3)
+            tk.Label(row, text=f"{label}:", fg=self.MUTED, bg=self.SURFACE_SOFT,
+                     width=12, anchor="w", font=("Segoe UI", 8, "bold")).pack(side="left")
+            tk.Label(row, text=value, fg=self.INK, bg=self.SURFACE_SOFT,
+                     anchor="w", justify="left", wraplength=300,
+                     font=("Segoe UI", 9)).pack(side="left", fill="x", expand=True)
+
+        tk.Button(popup, text="Tutup", command=popup.destroy,
+                  bg=self.TEAL, fg="#ffffff", activebackground="#0b625c",
+                  relief="flat", font=("Segoe UI", 9, "bold"), pady=7,
+                  cursor="hand2").pack(anchor="e", padx=20, pady=(14, 18))
 
     def build_history_tab(self):
         title = tk.Frame(self.history_tab, bg=self.SURFACE)
-        title.pack(fill="x", padx=18, pady=(16, 2))
+        title.pack(fill="x", padx=18, pady=(16, 8))
         tk.Label(
             title,
             text="Jejak investigasi",
@@ -2160,8 +2336,8 @@ class ForensicWorkbench:
         ).pack(side="left")
         tk.Button(
             title,
-            text="Lihat semua data",
-            command=self.open_project_data,
+            text="+ Tambah catatan",
+            command=self.open_add_analysis_note,
             bg=self.TEAL,
             fg="#ffffff",
             activebackground="#0b625c",
@@ -2170,14 +2346,83 @@ class ForensicWorkbench:
             padx=12,
             pady=6,
             cursor="hand2",
+        ).pack(side="right", padx=(6, 0))
+        tk.Button(
+            title,
+            text="Lihat semua data",
+            command=self.open_project_data,
+            bg=self.SURFACE_SOFT,
+            fg=self.INK,
+            activebackground=self.BORDER,
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=12,
+            pady=6,
+            cursor="hand2",
         ).pack(side="right")
         tk.Label(
             self.history_tab,
-            text="Urutan langkah analisis · terbaru ditandai",
+            text="Riwayat langkah yang dilakukan. Langkah terbaru ditampilkan paling atas.",
             fg=self.MUTED,
             bg=self.SURFACE,
             font=("Segoe UI", 9),
-        ).pack(anchor="w", padx=18, pady=(0, 12))
+        ).pack(anchor="w", padx=18, pady=(0, 8))
+
+        summary = tk.Frame(self.history_tab, bg=self.SURFACE)
+        summary.pack(fill="x", padx=18, pady=(0, 8))
+        self.history_summary_labels = {}
+        for key, label, color in (
+            ("total", "TOTAL LANGKAH", self.TEAL),
+            ("activity", "AKTIVITAS", "#397a59"),
+            ("relation", "RELASI", "#7163a8"),
+            ("note", "CATATAN", "#a66b19"),
+        ):
+            card = tk.Frame(summary, bg=self.SURFACE_SOFT, padx=12, pady=8,
+                            highlightbackground=self.BORDER, highlightthickness=1)
+            card.pack(side="left", fill="x", expand=True, padx=(0, 8))
+            value = tk.Label(card, text="0", fg=color, bg=self.SURFACE_SOFT,
+                             font=("Segoe UI", 15, "bold"))
+            value.pack(anchor="w")
+            tk.Label(card, text=label, fg=self.MUTED, bg=self.SURFACE_SOFT,
+                     font=("Segoe UI", 7, "bold")).pack(anchor="w")
+            self.history_summary_labels[key] = value
+
+        toolbar = tk.Frame(self.history_tab, bg=self.SURFACE)
+        toolbar.pack(fill="x", padx=18, pady=(0, 8))
+        tk.Label(toolbar, text="Cari", fg=self.MUTED, bg=self.SURFACE,
+                 font=("Segoe UI", 8, "bold")).pack(side="left")
+        self.history_search = tk.StringVar()
+        search = tk.Entry(toolbar, textvariable=self.history_search, width=34,
+                          bg=self.SURFACE_SOFT, fg=self.INK, relief="flat",
+                          highlightthickness=1, highlightbackground=self.BORDER,
+                          highlightcolor=self.TEAL)
+        search.pack(side="left", padx=(6, 10), ipady=5)
+        search.bind("<KeyRelease>", lambda _event: self.refresh_history())
+
+        self.history_filter = tk.StringVar(value="Semua")
+        for label in ("Semua", "Aktivitas", "Relasi", "Catatan"):
+            tk.Radiobutton(
+                toolbar,
+                text=label,
+                variable=self.history_filter,
+                value=label,
+                command=self.refresh_history,
+                indicatoron=False,
+                bg=self.SURFACE_SOFT,
+                fg=self.MUTED,
+                selectcolor="#dce9ff",
+                activebackground=self.BORDER,
+                relief="flat",
+                padx=8,
+                pady=5,
+                font=("Segoe UI", 8, "bold"),
+            ).pack(side="left", padx=(0, 5))
+
+        tk.Button(toolbar, text="Batalkan langkah", command=self.undo_history_step,
+                  bg="#fff4d8", fg="#745715", relief="flat",
+                  font=("Segoe UI", 8, "bold"), padx=10, pady=5,
+                  cursor="hand2").pack(side="right")
+
         self.history_container = tk.Frame(
             self.history_tab,
             bg=self.SURFACE,
@@ -2193,8 +2438,60 @@ class ForensicWorkbench:
         for child in self.history_container.winfo_children():
             child.destroy()
         notes = stack_to_list(self.project["analysis_stack"])
+
+        if hasattr(self, "history_summary_labels"):
+            categories = {
+                "activity": sum(1 for note in notes if "aktivitas" in note.lower()),
+                "relation": sum(1 for note in notes if "relasi" in note.lower()),
+                "note": sum(1 for note in notes if "catatan" in note.lower()),
+            }
+            self.history_summary_labels["total"].configure(text=str(len(notes)))
+            self.history_summary_labels["activity"].configure(text=str(categories["activity"]))
+            self.history_summary_labels["relation"].configure(text=str(categories["relation"]))
+            self.history_summary_labels["note"].configure(text=str(categories["note"]))
+
+        query = getattr(self, "history_search", tk.StringVar()).get().strip().lower()
+        selected_filter = getattr(self, "history_filter", tk.StringVar(value="Semua")).get()
+        filtered = []
+        for note in notes:
+            lower = note.lower()
+            if query and query not in lower:
+                continue
+            if selected_filter == "Aktivitas" and "aktivitas" not in lower:
+                continue
+            if selected_filter == "Relasi" and "relasi" not in lower:
+                continue
+            if selected_filter == "Catatan" and "catatan" not in lower:
+                continue
+            filtered.append(note)
+
+        if not filtered:
+            empty = tk.Frame(self.history_container, bg=self.SURFACE)
+            empty.pack(expand=True, pady=36)
+            tk.Label(empty, text="Tidak ada langkah yang cocok.",
+                     fg=self.INK, bg=self.SURFACE,
+                     font=("Segoe UI", 11, "bold")).pack()
+            tk.Label(empty, text='Coba ubah pencarian atau pilih kategori "Semua".',
+                     fg=self.MUTED, bg=self.SURFACE,
+                     font=("Segoe UI", 9)).pack(pady=(5, 0))
+            return
+
         chronology = project_chronology(self.project)
-        for index, item in enumerate(notes):
+        for index, item in enumerate(filtered):
+            lower = item.lower()
+            if "relasi" in lower:
+                category = "Relasi"
+                accent = "#7163a8"
+            elif "aktivitas" in lower:
+                category = "Aktivitas"
+                accent = "#397a59"
+            elif "catatan" in lower:
+                category = "Catatan"
+                accent = "#a66b19"
+            else:
+                category = "Penelusuran"
+                accent = self.TEAL
+
             row = tk.Frame(
                 self.history_container,
                 bg=("#172b29" if self.dark_mode else "#e4f5f1")
@@ -2202,22 +2499,26 @@ class ForensicWorkbench:
                 padx=16,
                 pady=12,
                 cursor="hand2",
+                highlightbackground=self.BORDER,
+                highlightthickness=1,
             )
             row.pack(fill="x", padx=12, pady=(12 if index == 0 else 0, 5))
-            marker = tk.Canvas(row, width=26, height=28,
+            marker = tk.Canvas(row, width=28, height=28,
                                bg=row.cget("bg"), highlightthickness=0)
             marker.pack(side="left", padx=(0, 12))
             if index < len(notes) - 1:
                 marker.create_line(13, 16, 13, 28, fill=self.BORDER, width=2)
             marker.create_oval(7, 3, 19, 15,
-                               fill=self.TEAL if index == 0 else "#9aa9b8",
+                               fill=accent,
                                outline="")
             detail = tk.Frame(row, bg=row.cget("bg"))
             detail.pack(side="left", fill="x", expand=True)
+            tk.Label(detail, text=category.upper(), fg=accent, bg=row.cget("bg"),
+                     font=("Segoe UI", 7, "bold")).pack(anchor="w")
             tk.Label(detail, text=item, fg=self.INK, bg=row.cget("bg"),
                      font=("Segoe UI", 10, "bold" if index == 0 else "normal")).pack(anchor="w")
             timestamp = chronology[-1 - index][0] if index < len(chronology) else "—"
-            tk.Label(detail, text=f"{timestamp}    ·    Simulation analysis step",
+            tk.Label(detail, text=f"{timestamp}    ·    Langkah analisis #{notes.index(item) + 1}",
                      fg=self.MUTED, bg=row.cget("bg"),
                      font=("Consolas", 8)).pack(anchor="w", pady=(4, 0))
             callback = lambda _event, note=item, time=timestamp, step=index + 1: self.open_history_detail(
@@ -2225,6 +2526,67 @@ class ForensicWorkbench:
             )
             for widget in (row, marker, detail, *detail.winfo_children()):
                 widget.bind("<Button-1>", callback)
+
+    def open_add_analysis_note(self):
+        popup = tk.Toplevel(self.root)
+        popup.title("Tambah catatan investigasi")
+        popup.transient(self.root)
+        popup.geometry("460x260")
+        popup.configure(bg=self.SURFACE)
+        popup.grab_set()
+
+        tk.Label(popup, text="Catatan baru", fg=self.INK, bg=self.SURFACE,
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=20, pady=(18, 4))
+        tk.Label(popup,
+                 text="Tuliskan temuan atau tindakan yang ingin diingat.",
+                 fg=self.MUTED, bg=self.SURFACE, font=("Segoe UI", 9)).pack(
+                     anchor="w", padx=20)
+
+        note_var = tk.StringVar()
+        entry = tk.Entry(popup, textvariable=note_var, bg=self.SURFACE_SOFT,
+                         fg=self.INK, relief="flat", highlightthickness=1,
+                         highlightbackground=self.BORDER, highlightcolor=self.TEAL,
+                         font=("Segoe UI", 10))
+        entry.pack(fill="x", padx=20, pady=(14, 8), ipady=8)
+        entry.focus_set()
+
+        message = tk.Label(popup, text="", fg="#b42318", bg=self.SURFACE,
+                           font=("Segoe UI", 8))
+        message.pack(anchor="w", padx=20)
+
+        def save_note(_event=None):
+            note = note_var.get().strip()
+            if not note:
+                message.configure(text="Catatan tidak boleh kosong.")
+                entry.focus_set()
+                return
+            stack_push(self.project["analysis_stack"], f"Catatan analis: {note}")
+            popup.destroy()
+            self.update_metrics()
+            self.refresh_history()
+
+        tk.Button(popup, text="Simpan catatan", command=save_note,
+                  bg=self.TEAL, fg="#ffffff", activebackground="#0b625c",
+                  relief="flat", font=("Segoe UI", 9, "bold"), pady=8,
+                  cursor="hand2").pack(fill="x", padx=20, pady=(8, 16))
+        popup.bind("<Return>", save_note)
+        popup.bind("<Escape>", lambda _event: popup.destroy())
+
+    def undo_history_step(self):
+        notes = stack_to_list(self.project["analysis_stack"])
+        if not notes:
+            messagebox.showinfo("Tidak ada langkah",
+                                "Belum ada langkah yang dapat dibatalkan.",
+                                parent=self.root)
+            return
+        removed = stack_pop(self.project["analysis_stack"])
+        self.update_metrics()
+        self.refresh_history()
+        messagebox.showinfo(
+            "Langkah dibatalkan",
+            f"Langkah terakhir dihapus dari jejak:\n\n{removed}",
+            parent=self.root,
+        )
 
     def open_project_data(self):
         popup = tk.Toplevel(self.root)
