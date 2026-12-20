@@ -220,8 +220,16 @@ class ForensicWorkbench:
     MUTED = "#717d7c"
     BORDER = "#e6e6e2"
     NAVY = "#253c39"
-    BLUE = "#0f766e"
+    BLUE = "#2563eb"
     TEAL = "#0f766e"
+    ACTION_COLORS = {
+        "access": "#14B8A6",
+        "create": "#10B981",
+        "open": "#3B82F6",
+        "modify": "#F59E0B",
+        "transfer": "#8B5CF6",
+        "delete": "#EF4444",
+    }
 
     def __init__(self, root):
         self.root = root
@@ -236,10 +244,16 @@ class ForensicWorkbench:
         self.animation_job = None
         self.zoom_level = 1.0
         self.dark_mode = False
+        self.current_page_key = "graph"
+        self.SUCCESS_BG = "#e4f5f1"
+        self.WARNING_BG = "#fff4d8"
+        self.WARNING_FG = "#745715"
+        self.DANGER_BG = "#fff0ed"
+        self.DANGER_FG = "#b42318"
 
         root.title("Digital Forensic Timeline Simulator - Forensic Workbench")
         root.geometry("1360x820")
-        root.minsize(1120, 720)
+        root.minsize(1040, 680)
         root.configure(bg=self.APP_BG)
         self.build_app_menu()
         self.style = ttk.Style(root)
@@ -259,9 +273,10 @@ class ForensicWorkbench:
             foreground="#667372",
             relief="flat",
             font=("Segoe UI", 8, "bold"),
+            padding=(10, 9),
         )
-        self.style.map("Treeview", background=[("selected", "#dce9ff")],
-                       foreground=[("selected", self.INK)])
+        self.style.map("Treeview", background=[("selected", self.BLUE)],
+                       foreground=[("selected", "#ffffff")])
         self.style.configure(
             "TCombobox",
             fieldbackground=self.SURFACE,
@@ -271,6 +286,9 @@ class ForensicWorkbench:
             padding=5,
             focuscolor=self.TEAL,
         )
+        self.style.configure("Vertical.TScrollbar", troughcolor=self.SURFACE_SOFT,
+                             background=self.BORDER, bordercolor=self.SURFACE,
+                             arrowcolor=self.MUTED)
         self.style.map(
             "TCombobox",
             fieldbackground=[("readonly", self.SURFACE)],
@@ -321,6 +339,8 @@ class ForensicWorkbench:
             shortcut.pack(side="right", padx=8)
             for widget in (item, icon, label_widget, shortcut):
                 widget.bind("<Button-1>", lambda _event, page_key=key: self.show_page(page_key))
+                widget.bind("<Enter>", lambda _event, page_key=key: self.hover_nav(page_key, True))
+                widget.bind("<Leave>", lambda _event, page_key=key: self.hover_nav(page_key, False))
             self.nav_items[key] = (item, icon, label_widget, shortcut)
 
         footer = tk.Frame(sidebar, bg="#19334f", padx=12, pady=10)
@@ -342,7 +362,6 @@ class ForensicWorkbench:
             cursor="hand2",
         )
         self.theme_button.pack(fill="x", ipady=4)
-        sidebar.pack_forget()
 
         main_area = tk.Frame(shell, bg=self.APP_BG)
         main_area.pack(side="left", fill="both", expand=True)
@@ -350,21 +369,27 @@ class ForensicWorkbench:
         header.pack(fill="x")
         title_block = tk.Frame(header, bg=self.SURFACE)
         title_block.pack(side="left", fill="x", expand=True)
+        logo = tk.Canvas(title_block, width=34, height=38, bg=self.SURFACE,
+                         highlightthickness=0)
+        logo.pack(side="left", padx=(0, 10))
+        logo.create_polygon(17, 2, 29, 7, 27, 22, 17, 34, 7, 22, 5, 7,
+                            outline=self.TEAL, fill="", width=2)
+        logo.create_line(17, 9, 17, 21, fill=self.BLUE, width=2)
+        logo.create_oval(14, 23, 20, 29, fill=self.TEAL, outline="")
         tk.Label(
             title_block,
-            text="◆  DIGITAL FORENSIC TIMELINE SIMULATOR",
+            text="DIGITAL FORENSIC TIMELINE SIMULATOR",
             fg=self.INK,
             bg=self.SURFACE,
             font=("Segoe UI", 13, "bold"),
-        )
+        ).pack(anchor="w")
         self.breadcrumb_label = title_block.winfo_children()[-1]
-        self.breadcrumb_label.pack(anchor="w")
         tk.Label(
             title_block,
-            text="CASE SIM-2026-12",
+            text="FORENSIC WORKBENCH   ·   CASE SIM-2026-12",
             fg=self.MUTED,
             bg=self.SURFACE,
-            font=("Segoe UI", 8),
+            font=("Segoe UI", 8, "bold"),
         ).pack(anchor="w", pady=(3, 0))
 
         actions = tk.Frame(header, bg=self.SURFACE)
@@ -383,6 +408,12 @@ class ForensicWorkbench:
             cursor="hand2",
         )
         self.search_button.pack(side="left", padx=(0, 7))
+        self.search_button.bind(
+            "<Enter>", lambda _event: self.search_button.configure(bg=self.BORDER)
+        )
+        self.search_button.bind(
+            "<Leave>", lambda _event: self.search_button.configure(bg=self.SURFACE_SOFT)
+        )
         tk.Button(
             actions,
             text="Components",
@@ -397,12 +428,12 @@ class ForensicWorkbench:
             cursor="hand2",
         ).pack(side="left")
 
-        notice = tk.Frame(main_area, bg="#fff4d8", padx=15, pady=7)
+        notice = tk.Frame(main_area, bg=self.WARNING_BG, padx=15, pady=7)
         notice.pack(fill="x", padx=18, pady=(9, 0))
-        tk.Label(notice, text="[ SIMULATION MODE ]", fg="#956500", bg="#fff4d8",
+        tk.Label(notice, text="[ SIMULATION MODE ]", fg="#956500", bg=self.WARNING_BG,
                  font=("Segoe UI", 8, "bold")).pack(side="left")
         tk.Label(notice, text="CATATAN: Seluruh data, sistem, dan bukti pada workspace ini bersifat simulasi.",
-                 fg="#745715", bg="#fff4d8", font=("Segoe UI", 8)).pack(side="left", padx=10)
+                 fg=self.WARNING_FG, bg=self.WARNING_BG, font=("Segoe UI", 8)).pack(side="left", padx=10)
 
         tab_strip = tk.Frame(main_area, bg=self.APP_BG)
         tab_strip.pack(fill="x", padx=18, pady=(8, 0))
@@ -430,28 +461,45 @@ class ForensicWorkbench:
             )
             tab.pack(side="left", fill="x", expand=True, padx=(0, 4))
             self.top_tabs[key] = tab
+            tab.bind(
+                "<Enter>",
+                lambda _event, button=tab: button.configure(bg=self.BORDER),
+            )
+            tab.bind(
+                "<Leave>",
+                lambda _event, button=tab, page_key=key: button.configure(
+                    bg="#1b4f7a" if self.current_page_key == page_key
+                    else self.SURFACE_SOFT
+                ),
+            )
 
         self.metric_labels = {}
         metrics = (
-            ("Aktivitas", lambda: len(al_to_list(self.project["registry"]["activities"])), "#57b7ff", (2, 3, 2, 5, 4, 6)),
-            ("Perangkat", lambda: len(self.project["registry"]["devices"]), "#8dd3ff", (2, 2, 3, 2, 3, 3)),
-            ("File Artefak", lambda: len(self.project["registry"]["files"]), "#32d6c5", (1, 3, 2, 4, 3, 4)),
-            ("Log Analisis", lambda: len(stack_to_list(self.project["analysis_stack"])), "#ffb35c", (1, 1, 2, 2, 3, 3)),
+            ("Aktivitas", lambda: len(al_to_list(self.project["registry"]["activities"])), "#14B8A6", (2, 3, 2, 5, 4, 6)),
+            ("Perangkat", lambda: len(self.project["registry"]["devices"]), "#3B82F6", (2, 2, 3, 2, 3, 3)),
+            ("File Artefak", lambda: len(self.project["registry"]["files"]), "#10B981", (1, 3, 2, 4, 3, 4)),
+            ("Log Analisis", lambda: len(stack_to_list(self.project["analysis_stack"])), "#F59E0B", (1, 1, 2, 2, 3, 3)),
         )
         metric_row = tk.Frame(main_area, bg=self.APP_BG)
-        metric_row.pack(fill="x", padx=18, pady=9)
+        metric_row.pack(fill="x", padx=18, pady=(10, 12))
         for label, getter, color, spark_values in metrics:
-            card = tk.Frame(metric_row, bg=self.SURFACE, padx=14, pady=8,
+            card = tk.Frame(metric_row, bg=self.SURFACE, padx=14, pady=11,
                             highlightbackground=self.BORDER, highlightthickness=1)
             card.pack(side="left", fill="x", expand=True, padx=(0, 9))
-            value = tk.Label(card, text=str(getter()), fg=self.INK, bg=self.SURFACE,
-                             font=("Segoe UI", 19, "bold"))
-            value.pack(side="left", anchor="w")
+            stat_header = tk.Frame(card, bg=self.SURFACE)
+            stat_header.pack(fill="x")
+            icon = tk.Canvas(stat_header, width=34, height=34, bg=self.SURFACE,
+                             highlightthickness=0)
+            icon.pack(side="left", padx=(0, 10))
+            self.draw_metric_icon(icon, label, color)
+            value = tk.Label(stat_header, text=str(getter()), fg=self.INK, bg=self.SURFACE,
+                             font=("Segoe UI", 22, "bold"))
+            value.pack(side="left", anchor="center")
             tk.Label(card, text=label.upper(), fg=self.MUTED, bg=self.SURFACE,
-                     font=("Segoe UI", 7, "bold")).pack(side="left", anchor="w", padx=(10, 0))
-            spark = tk.Canvas(card, width=78, height=30, bg=self.SURFACE,
+                     font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(6, 0))
+            spark = tk.Canvas(card, width=78, height=26, bg=self.SURFACE,
                               highlightthickness=0)
-            spark.pack(side="right", padx=(6, 0))
+            spark.place(relx=1.0, rely=1.0, anchor="se")
             self.draw_sparkline(spark, color, spark_values)
             self.metric_labels[label] = (value, getter)
 
@@ -482,6 +530,7 @@ class ForensicWorkbench:
         root.bind_all("<Control-Key-2>", lambda _event: self.show_page("timeline"))
         root.bind_all("<Control-Key-3>", lambda _event: self.show_page("bst"))
         root.bind_all("<Control-Key-4>", lambda _event: self.show_page("history"))
+        self.toggle_theme()
 
     def build_app_menu(self):
         menu_bar = tk.Menu(self.root)
@@ -551,6 +600,25 @@ class ForensicWorkbench:
         canvas.create_oval(points[-2] - 2, points[-1] - 2, points[-2] + 2,
                            points[-1] + 2, fill=color, outline=color)
 
+    def draw_metric_icon(self, canvas, label, color):
+        canvas.create_oval(1, 1, 33, 33, fill=self.SURFACE_SOFT, outline=self.BORDER)
+        if label == "Aktivitas":
+            canvas.create_line(8, 18, 13, 18, 16, 11, 20, 24, 24, 15, 27, 15,
+                               fill=color, width=2, smooth=True)
+        elif label == "Perangkat":
+            canvas.create_rectangle(10, 7, 24, 27, outline=color, width=2)
+            canvas.create_line(14, 23, 20, 23, fill=color, width=1.5)
+        elif label == "File Artefak":
+            canvas.create_polygon(10, 7, 20, 7, 25, 12, 25, 27, 10, 27,
+                                  outline=color, fill="", width=2)
+            canvas.create_line(19, 8, 19, 13, 24, 13, fill=color, width=1.5)
+            canvas.create_line(13, 18, 22, 18, fill=color, width=1.5)
+            canvas.create_line(13, 22, 22, 22, fill=color, width=1.5)
+        else:
+            for y in (10, 17, 24):
+                canvas.create_line(10, y, 24, y, fill=color, width=2)
+                canvas.create_oval(7, y - 1.5, 10, y + 1.5, fill=color, outline="")
+
     def widget_tree(self, widget):
         yield widget
         for child in widget.winfo_children():
@@ -567,40 +635,75 @@ class ForensicWorkbench:
                         saved[option] = widget.cget(option)
                 self.light_widget_colors[widget] = saved
             dark_map = {
-                "#F7F7F5": "#111214", "#ffffff": "#191b1f", "#fbfbf9": "#202329",
-                "#273332": "#edf0f3", "#717d7c": "#a3acb7", "#e6e6e2": "#363a42",
-                "#253c39": "#191b1f", "#0f766e": "#0f766e",
-                "#f0f1ee": "#282b30", "#667372": "#a3acb7", "#dce9ff": "#26343b",
-                "#8fa9c1": "#a3acb7", "#2b4058": "#363a42", "#19334f": "#1b1e23",
-                "#a9bbce": "#b2b7c0", "#6be0c3": "#52bca8", "#24445f": "#283a36",
-                "#315b78": "#315248", "#24516b": "#26352f", "#bdcbd8": "#d1d6dc",
-                "#8398ad": "#9098a3", "#fff4d8": "#322c1e", "#956500": "#e7bd60",
-                "#745715": "#d0bd8a", "#e4f5f1": "#172b29", "#087e6b": "#55c5ae",
-                "#e3eaf2": "#2a2d32", "#d2deea": "#34383f", "#173d52": "#25594d",
-                "#24516b": "#26352f", "#d7e2ea": "#d7e2ea", "#ffffff": "#191b1f",
-                "#e1ece9": "#e1e5e9", "#42d7bd": "#52bca8",
-                "#fff0ed": "#351f1d", "#b42318": "#ff8c82",
+                "#F7F7F5": "#0B1120", "#ffffff": "#111C2E", "#fbfbf9": "#17243A",
+                "#273332": "#F1F5F9", "#717d7c": "#94A3B8", "#e6e6e2": "#26364F",
+                "#253c39": "#111C2E", "#0f766e": "#14B8A6", "#2563eb": "#3B82F6",
+                "#f0f1ee": "#17243A", "#667372": "#94A3B8", "#dce9ff": "#26364F",
+                "#8fa9c1": "#94A3B8", "#2b4058": "#26364F", "#19334f": "#0B1120",
+                "#a9bbce": "#94A3B8", "#6be0c3": "#10B981", "#24445f": "#17243A",
+                "#315b78": "#26364F", "#24516b": "#17243A", "#bdcbd8": "#CBD5E1",
+                "#8398ad": "#64748B", "#fff4d8": "#332A18", "#956500": "#F59E0B",
+                "#745715": "#FCD34D", "#e4f5f1": "#0D3437", "#087e6b": "#14B8A6",
+                "#e3eaf2": "#26364F", "#d2deea": "#26364F", "#173d52": "#17243A",
+                "#d7e2ea": "#CBD5E1", "#e1ece9": "#26364F", "#42d7bd": "#14B8A6",
+                "#fff0ed": "#3B1D26", "#b42318": "#EF4444", "#1b4f7a": "#3B82F6",
+                "#0b625c": "#0F766E", "#e9eff6": "#17243A", "#426a63": "#94A3B8",
+                "#7163a8": "#8B5CF6", "#a66b19": "#F59E0B", "#526d88": "#3B82F6",
+                "#397a59": "#10B981", "#b7791f": "#F59E0B", "#64748b": "#64748B",
+                "#10b981": "#10B981", "#14b8a6": "#14B8A6",
+                "#3b82f6": "#3B82F6", "#f59e0b": "#F59E0B",
+                "#ef4444": "#EF4444", "#8b5cf6": "#8B5CF6",
+                "#cbd5df": "#26364F", "#d9e3ed": "#26364F", "#9aa9b8": "#64748B",
+                "#aebbc8": "#64748B", "#91a2b4": "#94A3B8", "#dc2626": "#EF4444",
+                "#e5e7eb": "#64748B", "#f7f8fa": "#111C2E", "#7163A8": "#8B5CF6",
+                "#A66B19": "#F59E0B", "#526D88": "#3B82F6", "#397A59": "#10B981",
             }
             for widget, saved in self.light_widget_colors.items():
-                updates = {
-                    option: dark_map[value]
-                    for option, value in saved.items()
-                    if value in dark_map
-                }
+                updates = {}
+                for option, value in saved.items():
+                    color = str(value)
+                    if color not in dark_map:
+                        continue
+                    if option in ("fg", "activeforeground") and color == "#ffffff":
+                        continue
+                    updates[option] = dark_map[color]
                 if updates:
                     widget.configure(**updates)
             self.dark_mode = True
-            self.APP_BG = "#111214"
-            self.SURFACE = "#191b1f"
-            self.SURFACE_SOFT = "#202329"
-            self.INK = "#edf0f3"
-            self.MUTED = "#a3acb7"
-            self.BORDER = "#363a42"
-            self.NAVY = "#191b1f"
-            self.BLUE = "#0f766e"
-            self.TEAL = "#0f766e"
+            self.APP_BG = "#0B1120"
+            self.SURFACE = "#111C2E"
+            self.SURFACE_SOFT = "#17243A"
+            self.INK = "#F1F5F9"
+            self.MUTED = "#94A3B8"
+            self.BORDER = "#26364F"
+            self.NAVY = "#111C2E"
+            self.BLUE = "#3B82F6"
+            self.TEAL = "#14B8A6"
+            self.SUCCESS_BG = "#0D3437"
+            self.WARNING_BG = "#332A18"
+            self.WARNING_FG = "#FCD34D"
+            self.DANGER_BG = "#3B1D26"
+            self.DANGER_FG = "#EF4444"
         else:
             light_map = {
+                "#0B1120": "#F7F7F5",
+                "#111C2E": "#ffffff",
+                "#17243A": "#fbfbf9",
+                "#F1F5F9": "#273332",
+                "#94A3B8": "#717d7c",
+                "#26364F": "#e6e6e2",
+                "#3B82F6": "#1b4f7a",
+                "#14B8A6": "#0f766e",
+                "#10B981": "#397a59",
+                "#F59E0B": "#a66b19",
+                "#EF4444": "#b42318",
+                "#8B5CF6": "#7163a8",
+                "#0D3437": "#e4f5f1",
+                "#332A18": "#fff4d8",
+                "#FCD34D": "#745715",
+                "#CBD5E1": "#bdcbd8",
+                "#64748B": "#8398ad",
+                "#3B1D26": "#fff0ed",
                 "#111214": "#F7F7F5",
                 "#191b1f": "#ffffff",
                 "#202329": "#fbfbf9",
@@ -636,8 +739,8 @@ class ForensicWorkbench:
                             value = widget.cget(option)
                         except tk.TclError:
                             continue
-                        if value in light_map:
-                            updates[option] = light_map[value]
+                        if str(value) in light_map:
+                            updates[option] = light_map[str(value)]
                 if updates:
                     widget.configure(**updates)
             self.dark_mode = False
@@ -648,20 +751,28 @@ class ForensicWorkbench:
             self.MUTED = "#717d7c"
             self.BORDER = "#e6e6e2"
             self.NAVY = "#253c39"
-            self.BLUE = "#0f766e"
+            self.BLUE = "#2563eb"
             self.TEAL = "#0f766e"
+            self.SUCCESS_BG = "#e4f5f1"
+            self.WARNING_BG = "#fff4d8"
+            self.WARNING_FG = "#745715"
+            self.DANGER_BG = "#fff0ed"
+            self.DANGER_FG = "#b42318"
         self.root.configure(bg=self.APP_BG)
         self.theme_button.configure(text="Use light theme" if self.dark_mode else "Use dark theme")
         self.style.configure("Treeview", background=self.SURFACE,
                              fieldbackground=self.SURFACE, foreground=self.INK)
         self.style.configure("Treeview.Heading", background=self.SURFACE_SOFT,
-                             foreground=self.MUTED)
-        self.style.map("Treeview", background=[("selected", self.SURFACE_SOFT)],
-                       foreground=[("selected", self.INK)])
+                             foreground=self.MUTED, padding=(10, 9))
+        self.style.map("Treeview", background=[("selected", self.BLUE)],
+                       foreground=[("selected", "#ffffff")])
         self.style.configure("TCombobox", fieldbackground=self.SURFACE,
                              background=self.SURFACE, foreground=self.INK,
                              arrowcolor=self.BLUE)
         self.style.configure("TCombobox", focuscolor=self.TEAL)
+        self.style.configure("Vertical.TScrollbar", troughcolor=self.SURFACE_SOFT,
+                             background=self.BORDER, bordercolor=self.SURFACE,
+                             arrowcolor=self.MUTED)
         self.refresh_inspector()
         self.refresh_timeline()
         self.refresh_history()
@@ -695,7 +806,7 @@ class ForensicWorkbench:
             ("Ganti Tema", self.toggle_theme),
         )
         listing = tk.Listbox(popup, bg=self.SURFACE, fg=self.INK,
-                             selectbackground="#dce9ff", relief="flat",
+                             selectbackground=self.BLUE, relief="flat",
                              highlightthickness=0, font=("Segoe UI", 10))
         listing.pack(fill="both", expand=True, padx=18, pady=10)
 
@@ -739,15 +850,15 @@ class ForensicWorkbench:
                   relief="flat", padx=14, pady=7).pack(side="left", padx=14, pady=14)
         tk.Button(sample, text="Secondary", bg=self.SURFACE_SOFT, fg=self.INK,
                   relief="flat", padx=14, pady=7).pack(side="left", padx=5)
-        segmented = tk.Frame(sample, bg="#e9eff6", padx=2, pady=2)
+        segmented = tk.Frame(sample, bg=self.SURFACE_SOFT, padx=2, pady=2)
         segmented.pack(side="left", padx=10)
         tk.Label(segmented, text="BFS", bg=self.TEAL, fg="#ffffff",
                  padx=9, pady=5, font=("Segoe UI", 8, "bold")).pack(side="left")
-        tk.Label(segmented, text="DFS", bg="#e9eff6", fg=self.MUTED,
+        tk.Label(segmented, text="DFS", bg=self.SURFACE_SOFT, fg=self.MUTED,
                  padx=9, pady=5, font=("Segoe UI", 8, "bold")).pack(side="left")
         ttk.Combobox(sample, values=("D01", "E01", "F01"), state="readonly",
                      width=12).pack(side="left", padx=12)
-        tk.Label(sample, text="SIMULATION", bg="#fff4d8", fg="#956500",
+        tk.Label(sample, text="SIMULATION", bg=self.WARNING_BG, fg=self.WARNING_FG,
                  padx=9, pady=5, font=("Segoe UI", 8, "bold")).pack(side="right", padx=14)
         focus_input = tk.Entry(
             popup,
@@ -764,8 +875,8 @@ class ForensicWorkbench:
 
         node_row = tk.Frame(popup, bg=self.APP_BG)
         node_row.pack(fill="x", padx=22)
-        for name, color in (("Account", "#7163a8"), ("Activity", "#a66b19"),
-                            ("Device", "#526d88"), ("File", "#397a59")):
+        for name, color in (("Account", "#3B82F6"), ("Activity", "#14B8A6"),
+                            ("Device", "#F59E0B"), ("File", "#10B981")):
             tk.Label(node_row, text=f"●  {name}", bg=self.SURFACE, fg=color,
                      padx=12, pady=8).pack(side="left", padx=(0, 8))
 
@@ -781,12 +892,12 @@ class ForensicWorkbench:
         skeleton_canvas.create_rectangle(210, 8, 390, 19, fill=self.SURFACE_SOFT, outline="")
         skeleton_canvas.create_rectangle(415, 8, 600, 19, fill=self.SURFACE_SOFT, outline="")
 
-        toast = tk.Frame(popup, bg="#e4f5f1", padx=12, pady=9)
+        toast = tk.Frame(popup, bg=self.SUCCESS_BG, padx=12, pady=9)
         toast.pack(fill="x", padx=22, pady=12)
-        tk.Label(toast, text="Saved", bg="#e4f5f1", fg="#0f766e",
+        tk.Label(toast, text="Saved", bg=self.SUCCESS_BG, fg=self.TEAL,
                  font=("Segoe UI", 9, "bold")).pack(side="left")
         tk.Label(toast, text="  Relation added to the simulation graph.",
-                 bg="#e4f5f1", fg="#426a63", font=("Segoe UI", 9)).pack(side="left")
+                 bg=self.SUCCESS_BG, fg=self.MUTED, font=("Segoe UI", 9)).pack(side="left")
 
         tokens = tk.Frame(popup, bg=self.SURFACE, highlightbackground=self.BORDER,
                           highlightthickness=1, padx=14, pady=12)
@@ -794,7 +905,7 @@ class ForensicWorkbench:
         tk.Label(tokens, text="DESIGN TOKENS", bg=self.SURFACE, fg=self.INK,
                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
         token_text = (
-            "Colors   Canvas #F7F7F5  ·  Surface #FFFFFF  ·  Ink #273332  ·  Teal #0F766E\n"
+            "Colors   Canvas #0B1120  ·  Panel #111C2E  ·  Card #17243A  ·  Blue #3B82F6  ·  Teal #14B8A6\n"
             "Spacing  4 / 8 / 12 / 16 / 24 / 32 px\n"
             "Type      11 / 13 / 16 / 20 / 28 px  ·  UI: Segoe UI  ·  IDs: Consolas\n"
             "Radius    8 px inputs  ·  12 px cards  ·  pill badges"
@@ -808,6 +919,7 @@ class ForensicWorkbench:
             self.current_page.pack_forget()
         page.pack(fill="both", expand=True)
         self.current_page = page
+        self.current_page_key = page_key
         names = {
             "graph": "Graf Relasi",
             "timeline": "Timeline",
@@ -820,24 +932,38 @@ class ForensicWorkbench:
         for key, tab in getattr(self, "top_tabs", {}).items():
             active = key == page_key
             tab.configure(
-                bg="#1b4f7a" if active else self.SURFACE_SOFT,
+                bg=self.BLUE if active else self.SURFACE_SOFT,
                 fg="#ffffff" if active else self.MUTED,
             )
         for key, (item, icon, label, shortcut) in self.nav_items.items():
             active = key == page_key
-            background = ("#26352f" if self.dark_mode else "#e4f5f1") if active else self.NAVY
+            background = (
+                self.SUCCESS_BG if active else
+                (self.SURFACE_SOFT if self.dark_mode else self.NAVY)
+            )
             item.configure(
                 bg=background,
             )
             icon.configure(bg=background)
             label.configure(
                 bg=background,
-                fg=("#b1ded2" if self.dark_mode else self.TEAL) if active else "#bdcbd8",
+                fg=self.TEAL if active else "#bdcbd8",
             )
             shortcut.configure(
                 bg=background,
-                fg=("#b1ded2" if self.dark_mode else "#0f766e") if active else "#8398ad",
+                fg=self.TEAL if active else "#8398ad",
             )
+
+    def hover_nav(self, page_key, hovered):
+        if self.current_page_key == page_key:
+            return
+        item, icon, label, shortcut = self.nav_items[page_key]
+        background = self.SURFACE_SOFT if hovered else self.NAVY
+        foreground = self.INK if hovered else "#bdcbd8"
+        item.configure(bg=background)
+        icon.configure(bg=background)
+        label.configure(bg=background, fg=foreground)
+        shortcut.configure(bg=background, fg=self.MUTED if hovered else "#8398ad")
 
     def update_metrics(self):
         for _label, (value_label, getter) in self.metric_labels.items():
@@ -929,7 +1055,7 @@ class ForensicWorkbench:
                             highlightbackground=self.BORDER, highlightthickness=1)
         nav_card.pack(fill="x")
         tk.Label(nav_card, text="Navigasi Node Doubly Linked List (Prev ⇄ Current ⇄ Next)",
-                 fg="#956500", bg=self.SURFACE_SOFT, font=("Segoe UI", 9, "bold")).pack(
+                 fg="#F59E0B", bg=self.SURFACE_SOFT, font=("Segoe UI", 9, "bold")).pack(
                      anchor="w", padx=12, pady=(10, 8))
         nav_buttons = tk.Frame(nav_card, bg=self.SURFACE_SOFT)
         nav_buttons.pack(fill="x", padx=12, pady=(0, 10))
@@ -947,7 +1073,7 @@ class ForensicWorkbench:
                                             padx=10, pady=8)
         self.timeline_prev_label.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self.timeline_current_label = tk.Label(nodes, text="CURRENT NODE (ACTIVE)",
-                                               bg="#fff4d8", fg=self.INK, justify="left",
+                                               bg=self.WARNING_BG, fg=self.INK, justify="left",
                                                anchor="nw", padx=10, pady=8)
         self.timeline_current_label.pack(side="left", fill="x", expand=True, padx=6)
         self.timeline_next_label = tk.Label(nodes, text="NEXT\nNone (Tail)", bg=self.SURFACE,
@@ -1132,7 +1258,7 @@ class ForensicWorkbench:
                  fg=self.INK, relief="flat", highlightthickness=1,
                  highlightbackground=self.BORDER, highlightcolor=self.TEAL).pack(
                      fill="x", padx=18, pady=(3, 10), ipady=5)
-        message = tk.Label(popup, text="", fg="#b42318", bg=self.SURFACE,
+        message = tk.Label(popup, text="", fg=self.DANGER_FG, bg=self.SURFACE,
                            font=("Segoe UI", 8))
         message.pack(anchor="w", padx=18)
 
@@ -1276,10 +1402,12 @@ class ForensicWorkbench:
                     activity.get("account_id", "-"),
                     activity["description"] or "-",
                 ),
-                tags=("even" if index % 2 == 0 else "odd",),
+                tags=("even" if index % 2 == 0 else "odd", activity["action"]),
             )
         tree.tag_configure("odd", background=self.SURFACE_SOFT)
         tree.tag_configure("even", background=self.SURFACE)
+        for action, color in self.ACTION_COLORS.items():
+            tree.tag_configure(action, foreground=color)
         self.timeline_count.set(f"{len(rows)} EVENTS")
 
         if rows:
@@ -1402,8 +1530,8 @@ class ForensicWorkbench:
         tk.Label(title, text="Relasi artefak", fg=self.INK, bg=self.SURFACE,
                  font=("Segoe UI", 17, "bold")).pack(side="left")
         for text, color in (
-            ("Akun", "#7163a8"), ("Aktivitas", "#a66b19"),
-            ("Perangkat", "#526d88"), ("File", "#397a59"),
+            ("Akun", "#3B82F6"), ("Aktivitas", "#14B8A6"),
+            ("Perangkat", "#F59E0B"), ("File", "#10B981"),
         ):
             tk.Label(title, text=f"● {text}", fg=color, bg=self.SURFACE,
                      font=("Segoe UI", 8)).pack(side="right", padx=(12, 0))
@@ -1451,8 +1579,8 @@ class ForensicWorkbench:
         self.route_label = tk.Label(
             toolbar,
             text="Jalur terpendek: D01 → E01 → F01 · 2 lompatan",
-            bg="#e4f5f1",
-            fg="#0f766e",
+            bg=self.SUCCESS_BG,
+            fg=self.TEAL,
             font=("Consolas", 8, "bold"),
             padx=10,
             pady=7,
@@ -1516,33 +1644,38 @@ class ForensicWorkbench:
 
     def draw_preview_thumbnail(self, canvas, style):
         canvas.delete("all")
+        muted_line = self.BORDER if self.dark_mode else "#cbd5df"
         if style == "swimlane":
             for y in (16, 29, 42):
-                canvas.create_line(5, y, 89, y, fill="#cbd5df")
-            for x, y, color in ((18, 16, "#0f766e"), (38, 29, "#b7791f"),
-                                (57, 16, "#0f766e"), (74, 42, "#64748b")):
+                canvas.create_line(5, y, 89, y, fill=muted_line)
+            for x, y, color in (
+                (18, 16, self.ACTION_COLORS["access"]),
+                (38, 29, self.ACTION_COLORS["modify"]),
+                (57, 16, self.ACTION_COLORS["create"]),
+                (74, 42, self.BLUE),
+            ):
                 canvas.create_oval(x - 3, y - 3, x + 3, y + 3,
                                    fill=color, outline="")
         elif style == "index":
             for i, y in enumerate((13, 25, 37, 49)):
-                canvas.create_line(8, y, 86, y, fill="#d9e3ed")
-                canvas.create_text(15, y - 4, text=f"0{i+1}", fill="#64748b",
+                canvas.create_line(8, y, 86, y, fill=muted_line)
+                canvas.create_text(15, y - 4, text=f"0{i+1}", fill=self.MUTED,
                                   font=("Consolas", 6), anchor="w")
-                canvas.create_line(33, y, 78 - i * 5, y, fill="#0f766e", width=2)
+                canvas.create_line(33, y, 78 - i * 5, y, fill=self.TEAL, width=2)
         else:
-            canvas.create_line(18, 8, 18, 51, fill="#cbd5df", width=2)
+            canvas.create_line(18, 8, 18, 51, fill=muted_line, width=2)
             for i, y in enumerate((12, 29, 46)):
                 canvas.create_oval(14, y - 4, 22, y + 4,
-                                   fill="#0f766e" if i == 0 else "#9aa9b8", outline="")
-                canvas.create_line(30, y, 81, y, fill="#aebbc8", width=2)
+                                   fill=self.TEAL if i == 0 else self.MUTED, outline="")
+                canvas.create_line(30, y, 81, y, fill=muted_line, width=2)
 
     def graph_layout(self):
         adjacency = self.project["graph"]["adj"]
         groups = (
-            ("ACC", "#7163a8"),
-            ("E", "#a66b19"),
-            ("D", "#526d88"),
-            ("F", "#397a59"),
+            ("ACC", "#3B82F6"),
+            ("E", "#14B8A6"),
+            ("D", "#F59E0B"),
+            ("F", "#10B981"),
         )
         positions = {}
         colors = {}
@@ -1604,7 +1737,7 @@ class ForensicWorkbench:
                 axis.add_patch(PathPatch(
                     curve,
                     fill=False,
-                    edgecolor="#dc2626" if on_route else ("#e5e7eb" if not self.dark_mode else "#363a42"),
+                    edgecolor="#EF4444" if on_route else ("#cbd5df" if not self.dark_mode else "#40516b"),
                     linewidth=2.1 if on_route else 0.85,
                     alpha=1.0 if on_route else (0.08 if dimmed else 0.9),
                     zorder=1,
@@ -1612,7 +1745,7 @@ class ForensicWorkbench:
 
         for x, title in ((0.08, "AKUN"), (0.37, "AKTIVITAS"),
                          (0.66, "PERANGKAT"), (0.94, "ARTEFAK")):
-            axis.axvspan(x - 0.115, x + 0.115, color="#f7f8fa" if not self.dark_mode else "#202329",
+            axis.axvspan(x - 0.115, x + 0.115, color="#f7f8fa" if not self.dark_mode else "#17243A",
                          zorder=0, alpha=0.65)
             axis.text(x, 0.99, title, ha="center", va="top",
                       color=self.MUTED, fontsize=8, fontweight="bold")
@@ -1620,7 +1753,7 @@ class ForensicWorkbench:
             color = node_colors[node]
             is_highlighted = highlighted and node in highlighted
             edge_color = (
-                "#dc2626" if self.active_path and node in self.active_path
+                "#EF4444" if self.active_path and node in self.active_path
                 else (self.TEAL if is_highlighted else self.SURFACE)
             )
             if node == self.selected_node:
@@ -1664,8 +1797,8 @@ class ForensicWorkbench:
         for node, (x, y) in self.node_positions.items():
             cx, cy = 7 + x * (width - 14), 8 + (1 - y) * (height - 16)
             self.minimap.create_oval(cx - 2, cy - 2, cx + 2, cy + 2,
-                                     fill="#dc2626" if self.active_path and node in self.active_path
-                                     else "#0f766e", outline="")
+                                     fill="#EF4444" if self.active_path and node in self.active_path
+                                     else self.TEAL, outline="")
 
     def zoom_graph(self, factor):
         self.zoom_level = min(2.2, max(0.7, self.zoom_level * factor))
@@ -1715,7 +1848,7 @@ class ForensicWorkbench:
             if self.path_dot is not None:
                 self.path_dot.remove()
             self.path_dot = self.graph_figure.axes[0].scatter(
-                [x], [y], s=28, color="#dc2626", edgecolors="#ffffff",
+                [x], [y], s=28, color="#EF4444", edgecolors="#F1F5F9",
                 linewidths=1, zorder=5,
             )
             self.graph_canvas.draw_idle()
@@ -1788,7 +1921,7 @@ class ForensicWorkbench:
 
         header = tk.Frame(self.graph_controls, bg=self.SURFACE)
         header.pack(fill="x", padx=18, pady=(18, 12))
-        tk.Label(header, text=kind, fg=self.TEAL, bg="#e4f5f1",
+        tk.Label(header, text=kind, fg=self.TEAL, bg=self.SUCCESS_BG,
                  font=("Segoe UI", 7, "bold"), padx=8, pady=4).pack(anchor="w")
         tk.Label(header, text=node, fg=self.INK, bg=self.SURFACE,
                  font=("Consolas", 20, "bold")).pack(anchor="w", pady=(8, 0))
@@ -1819,7 +1952,7 @@ class ForensicWorkbench:
                 anchor="w",
                 bg=self.SURFACE_SOFT,
                 fg=self.INK,
-                activebackground="#e4f5f1",
+                activebackground=self.SUCCESS_BG,
                 relief="flat",
                 font=("Segoe UI", 8),
                 padx=9,
@@ -1892,8 +2025,8 @@ class ForensicWorkbench:
             ]
             self.route_label.configure(
                 text=f"Jalur terpendek: {' → '.join(path)} · {len(path) - 1} lompatan",
-                fg="#b42318",
-                bg="#fff0ed",
+                fg=self.DANGER_FG,
+                bg=self.DANGER_BG,
             )
             self.set_traversal_mode(mode)
             self.draw_graph(highlighted=set(path))
@@ -1919,7 +2052,7 @@ class ForensicWorkbench:
             text=f"Jejak {mode.upper()}: " + " → ".join(visited[:8])
             + (f"  … +{len(visited) - 8} simpul" if len(visited) > 8 else ""),
             fg=self.TEAL,
-            bg="#e4f5f1",
+            bg=self.SUCCESS_BG,
         )
         self.set_traversal_mode(mode)
         self.draw_graph(highlighted=set(visited))
@@ -1938,7 +2071,7 @@ class ForensicWorkbench:
 
     def show_path_warning(self, message):
         self.route_label.configure(text=f"PATH NOT FOUND  ·  {message}",
-                                   fg="#b42318", bg="#fff0ed")
+                                   fg=self.DANGER_FG, bg=self.DANGER_BG)
 
     def reset_graph(self):
         self.active_path = []
@@ -1947,7 +2080,7 @@ class ForensicWorkbench:
         self.route_label.configure(
             text="Pilih node awal dan tujuan untuk mencari jalur.",
             fg=self.TEAL,
-            bg="#e4f5f1",
+            bg=self.SUCCESS_BG,
         )
         self.selected_node = None
         self.refresh_inspector()
@@ -1969,7 +2102,7 @@ class ForensicWorkbench:
         vertices = self.graph_vertices()
         if not vertices:
             tk.Label(popup, text="Belum ada node yang dapat dihubungkan.",
-                     fg="#b42318", bg=self.SURFACE, font=("Segoe UI", 9)).pack(
+                     fg=self.DANGER_FG, bg=self.SURFACE, font=("Segoe UI", 9)).pack(
                          anchor="w", padx=18, pady=12)
             tk.Button(popup, text="Tutup", command=popup.destroy,
                       bg=self.TEAL, fg="#ffffff", relief="flat",
@@ -1996,7 +2129,7 @@ class ForensicWorkbench:
                  insertbackground=self.TEAL, relief="flat", highlightthickness=1,
                  highlightbackground=self.BORDER, highlightcolor=self.TEAL).pack(
                      fill="x", padx=18, pady=(3, 12), ipady=5)
-        message = tk.Label(popup, text="", bg=self.SURFACE, fg="#b42318",
+        message = tk.Label(popup, text="", bg=self.SURFACE, fg=self.DANGER_FG,
                            font=("Segoe UI", 8))
         message.pack(anchor="w", padx=18)
         tk.Button(
@@ -2064,7 +2197,7 @@ class ForensicWorkbench:
             self.route_label.configure(
                 text=f"Relasi ditambahkan: {left} —{label}→ {right}",
                 fg=self.TEAL,
-                bg="#e4f5f1",
+                bg=self.SUCCESS_BG,
             )
         if hasattr(self, "start_combo"):
             vertices = self.graph_vertices()
@@ -2097,9 +2230,9 @@ class ForensicWorkbench:
         self.bst_summary_labels = {}
         for key, label, color in (
             ("total", "SEMUA AKTIVITAS", self.TEAL),
-            ("earliest", "AKTIVITAS PALING AWAL", "#397a59"),
-            ("latest", "AKTIVITAS PALING AKHIR", "#a66b19"),
-            ("shown", "HASIL DITAMPILKAN", "#7163a8"),
+            ("earliest", "AKTIVITAS PALING AWAL", "#10B981"),
+            ("latest", "AKTIVITAS PALING AKHIR", "#F59E0B"),
+            ("shown", "HASIL DITAMPILKAN", "#3B82F6"),
         ):
             card = tk.Frame(summary, bg=self.SURFACE_SOFT, padx=12, pady=8,
                             highlightbackground=self.BORDER, highlightthickness=1)
@@ -2182,12 +2315,8 @@ class ForensicWorkbench:
         tree.bind("<<TreeviewSelect>>", self.open_selected_bst_activity)
         tree.tag_configure("odd", background=self.SURFACE_SOFT)
         tree.tag_configure("even", background=self.SURFACE)
-        tree.tag_configure("access", foreground="#397a59")
-        tree.tag_configure("create", foreground="#397a59")
-        tree.tag_configure("open", foreground="#526d88")
-        tree.tag_configure("modify", foreground="#a66b19")
-        tree.tag_configure("transfer", foreground="#7163a8")
-        tree.tag_configure("delete", foreground="#b42318")
+        for action, color in self.ACTION_COLORS.items():
+            tree.tag_configure(action, foreground=color)
         self.refresh_bst_tree()
 
     def sort_tree_column(self, tree, column, reverse):
@@ -2373,9 +2502,9 @@ class ForensicWorkbench:
         self.history_summary_labels = {}
         for key, label, color in (
             ("total", "TOTAL LANGKAH", self.TEAL),
-            ("activity", "AKTIVITAS", "#397a59"),
-            ("relation", "RELASI", "#7163a8"),
-            ("note", "CATATAN", "#a66b19"),
+            ("activity", "AKTIVITAS", "#10B981"),
+            ("relation", "RELASI", "#3B82F6"),
+            ("note", "CATATAN", "#F59E0B"),
         ):
             card = tk.Frame(summary, bg=self.SURFACE_SOFT, padx=12, pady=8,
                             highlightbackground=self.BORDER, highlightthickness=1)
@@ -2410,7 +2539,7 @@ class ForensicWorkbench:
                 indicatoron=False,
                 bg=self.SURFACE_SOFT,
                 fg=self.MUTED,
-                selectcolor="#dce9ff",
+                selectcolor=self.BLUE,
                 activebackground=self.BORDER,
                 relief="flat",
                 padx=8,
@@ -2419,7 +2548,7 @@ class ForensicWorkbench:
             ).pack(side="left", padx=(0, 5))
 
         tk.Button(toolbar, text="Batalkan langkah", command=self.undo_history_step,
-                  bg="#fff4d8", fg="#745715", relief="flat",
+                  bg=self.WARNING_BG, fg=self.WARNING_FG, relief="flat",
                   font=("Segoe UI", 8, "bold"), padx=10, pady=5,
                   cursor="hand2").pack(side="right")
 
@@ -2481,20 +2610,20 @@ class ForensicWorkbench:
             lower = item.lower()
             if "relasi" in lower:
                 category = "Relasi"
-                accent = "#7163a8"
+                accent = self.BLUE
             elif "aktivitas" in lower:
                 category = "Aktivitas"
-                accent = "#397a59"
+                accent = self.TEAL
             elif "catatan" in lower:
                 category = "Catatan"
-                accent = "#a66b19"
+                accent = "#F59E0B"
             else:
                 category = "Penelusuran"
                 accent = self.TEAL
 
             row = tk.Frame(
                 self.history_container,
-                bg=("#172b29" if self.dark_mode else "#e4f5f1")
+                bg=self.SUCCESS_BG
                 if index == 0 else self.SURFACE,
                 padx=16,
                 pady=12,
@@ -2550,7 +2679,7 @@ class ForensicWorkbench:
         entry.pack(fill="x", padx=20, pady=(14, 8), ipady=8)
         entry.focus_set()
 
-        message = tk.Label(popup, text="", fg="#b42318", bg=self.SURFACE,
+        message = tk.Label(popup, text="", fg=self.DANGER_FG, bg=self.SURFACE,
                            font=("Segoe UI", 8))
         message.pack(anchor="w", padx=20)
 
@@ -2709,7 +2838,7 @@ class ForensicWorkbench:
             popup,
             text=f"LANGKAH {step}",
             fg=self.TEAL,
-            bg="#e4f5f1" if not self.dark_mode else "#172b29",
+            bg=self.SUCCESS_BG,
             font=("Segoe UI", 8, "bold"),
             padx=8,
             pady=4,
