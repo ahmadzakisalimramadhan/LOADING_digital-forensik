@@ -213,15 +213,15 @@ def main():
 
 
 class ForensicWorkbench:
-    APP_BG = "#F7F7F5"
-    SURFACE = "#ffffff"
-    SURFACE_SOFT = "#fbfbf9"
-    INK = "#273332"
-    MUTED = "#717d7c"
-    BORDER = "#e6e6e2"
-    NAVY = "#253c39"
-    BLUE = "#2563eb"
-    TEAL = "#0f766e"
+    APP_BG = "#0B1120"
+    SURFACE = "#111C2E"
+    SURFACE_SOFT = "#17243A"
+    INK = "#F1F5F9"
+    MUTED = "#94A3B8"
+    BORDER = "#26364F"
+    NAVY = "#111C2E"
+    BLUE = "#3B82F6"
+    TEAL = "#14B8A6"
     ACTION_COLORS = {
         "access": "#14B8A6",
         "create": "#10B981",
@@ -243,13 +243,13 @@ class ForensicWorkbench:
         self.hovered_node = None
         self.animation_job = None
         self.zoom_level = 1.0
-        self.dark_mode = False
+        self.dark_mode = True
         self.current_page_key = "graph"
-        self.SUCCESS_BG = "#e4f5f1"
-        self.WARNING_BG = "#fff4d8"
-        self.WARNING_FG = "#745715"
-        self.DANGER_BG = "#fff0ed"
-        self.DANGER_FG = "#b42318"
+        self.SUCCESS_BG = "#0D3437"
+        self.WARNING_BG = "#332A18"
+        self.WARNING_FG = "#FCD34D"
+        self.DANGER_BG = "#3B1D26"
+        self.DANGER_FG = "#EF4444"
 
         root.title("Digital Forensic Timeline Simulator - Forensic Workbench")
         root.geometry("1360x820")
@@ -530,7 +530,6 @@ class ForensicWorkbench:
         root.bind_all("<Control-Key-2>", lambda _event: self.show_page("timeline"))
         root.bind_all("<Control-Key-3>", lambda _event: self.show_page("bst"))
         root.bind_all("<Control-Key-4>", lambda _event: self.show_page("history"))
-        self.toggle_theme()
 
     def build_app_menu(self):
         menu_bar = tk.Menu(self.root)
