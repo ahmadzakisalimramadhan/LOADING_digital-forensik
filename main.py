@@ -322,7 +322,7 @@ class ForensicWorkbench:
             ("graph", "Graf Relasi", "Ctrl+1"),
             ("timeline", "Timeline", "Ctrl+2"),
             ("bst", "Indeks Waktu", "Ctrl+3"),
-            ("history", "Jejak Analisis", "Ctrl+4"),
+            ("history", "Jejak Analisis (Stack)", "Ctrl+4"),
         )
         for key, label, number in nav_options:
             item = tk.Frame(sidebar, bg=self.NAVY, cursor="hand2")
@@ -1671,20 +1671,31 @@ class ForensicWorkbench:
     def graph_layout(self):
         adjacency = self.project["graph"]["adj"]
         groups = (
-            ("ACC", "#3B82F6"),
-            ("E", "#14B8A6"),
-            ("D", "#F59E0B"),
-            ("F", "#10B981"),
+            ("ACC", 0.08, "#3B82F6"),
+            ("E", 0.35, "#14B8A6"),
+            ("D", 0.64, "#F59E0B"),
+            ("F", 0.92, "#10B981"),
         )
         positions = {}
         colors = {}
-        for x, (prefix, color) in zip((0.08, 0.37, 0.66, 0.94), groups):
+        for prefix, x, color in groups:
             ids = sorted(
                 (node for node in adjacency if node.startswith(prefix)),
                 key=lambda node: (len(node), node),
             )
             for index, node in enumerate(ids):
-                y = 0.88 - (0.76 * index / max(1, len(ids) - 1))
+                if prefix == "ACC":
+                    y = 0.70 - (0.40 * index / max(1, len(ids) - 1))
+                elif prefix == "D":
+                    y = 0.78 - (0.56 * index / max(1, len(ids) - 1))
+                elif prefix == "F":
+                    y = 0.78 - (0.66 * index / max(1, len(ids) - 1))
+                elif prefix == "E":
+                    row = index // 2
+                    y = 0.86 - (0.72 * row / max(1, (len(ids) + 1) // 2 - 1))
+                    x = 0.31 if index % 2 == 0 else 0.39
+                else:
+                    y = 0.86 - (0.72 * index / max(1, len(ids) - 1))
                 positions[node] = (x, y)
                 colors[node] = color
         for node in adjacency:
@@ -1742,8 +1753,8 @@ class ForensicWorkbench:
                     zorder=1,
                 ))
 
-        for x, title in ((0.08, "AKUN"), (0.37, "AKTIVITAS"),
-                         (0.66, "PERANGKAT"), (0.94, "ARTEFAK")):
+        for x, title in ((0.08, "AKUN"), (0.35, "AKTIVITAS"),
+                         (0.64, "PERANGKAT"), (0.92, "ARTEFAK")):
             axis.axvspan(x - 0.115, x + 0.115, color="#f7f8fa" if not self.dark_mode else "#17243A",
                          zorder=0, alpha=0.65)
             axis.text(x, 0.99, title, ha="center", va="top",
@@ -1764,13 +1775,13 @@ class ForensicWorkbench:
             else:
                 alpha = 1.0
             marker = axis.scatter(
-                [x], [y], s=420 if node in ("ACC01", "D01", "F01") else 340,
+                [x], [y], s=620 if node in ("ACC01", "D01", "F01") else 520,
                 color=color, edgecolors=edge_color,
                 linewidths=2.3 if node == self.selected_node else 1.5,
                 alpha=alpha, zorder=3, picker=True,
             )
             marker._forensic_node = node
-            axis.text(x, y, node, ha="center", va="center", fontsize=8,
+            axis.text(x, y, node, ha="center", va="center", fontsize=9,
                       color="#ffffff", fontweight="bold", zorder=4, alpha=alpha)
         padding = max(0.5, 1 / max(0.55, self.zoom_level))
         axis.set_xlim(-0.02 + (1 - padding) / 2, 1.02 - (1 - padding) / 2)
@@ -2457,7 +2468,7 @@ class ForensicWorkbench:
         title.pack(fill="x", padx=18, pady=(16, 8))
         tk.Label(
             title,
-            text="Jejak investigasi",
+            text="Jejak investigasi — Stack (LIFO)",
             fg=self.INK,
             bg=self.SURFACE,
             font=("Segoe UI", 16, "bold"),
@@ -2490,11 +2501,45 @@ class ForensicWorkbench:
         ).pack(side="right")
         tk.Label(
             self.history_tab,
-            text="Riwayat langkah yang dilakukan. Langkah terbaru ditampilkan paling atas.",
+            text=(
+                "Stack bekerja dengan prinsip LIFO: catatan terbaru berada di paling atas "
+                "dan menjadi entri pertama yang dapat dihapus."
+            ),
             fg=self.MUTED,
             bg=self.SURFACE,
             font=("Segoe UI", 9),
+            wraplength=900,
+            justify="left",
         ).pack(anchor="w", padx=18, pady=(0, 8))
+
+        stack_help = tk.Frame(
+            self.history_tab,
+            bg=self.WARNING_BG,
+            highlightbackground=self.BORDER,
+            highlightthickness=1,
+            padx=12,
+            pady=8,
+        )
+        stack_help.pack(fill="x", padx=18, pady=(0, 8))
+        tk.Label(
+            stack_help,
+            text="CARA MEMBACA",
+            fg=self.WARNING_FG,
+            bg=self.WARNING_BG,
+            font=("Segoe UI", 8, "bold"),
+        ).pack(side="left", padx=(0, 8))
+        tk.Label(
+            stack_help,
+            text=(
+                "TERATAS = catatan terbaru. “Hapus entri teratas” hanya menghapus "
+                "catatan dari log, tidak membatalkan aktivitas atau relasi proyek."
+            ),
+            fg=self.INK,
+            bg=self.WARNING_BG,
+            font=("Segoe UI", 8),
+            justify="left",
+            wraplength=850,
+        ).pack(side="left", fill="x", expand=True)
 
         summary = tk.Frame(self.history_tab, bg=self.SURFACE)
         summary.pack(fill="x", padx=18, pady=(0, 8))
@@ -2546,7 +2591,7 @@ class ForensicWorkbench:
                 font=("Segoe UI", 8, "bold"),
             ).pack(side="left", padx=(0, 5))
 
-        tk.Button(toolbar, text="Batalkan langkah", command=self.undo_history_step,
+        tk.Button(toolbar, text="Hapus entri teratas", command=self.undo_history_step,
                   bg=self.WARNING_BG, fg=self.WARNING_FG, relief="flat",
                   font=("Segoe UI", 8, "bold"), padx=10, pady=5,
                   cursor="hand2").pack(side="right")
@@ -2581,7 +2626,7 @@ class ForensicWorkbench:
         query = getattr(self, "history_search", tk.StringVar()).get().strip().lower()
         selected_filter = getattr(self, "history_filter", tk.StringVar(value="Semua")).get()
         filtered = []
-        for note in notes:
+        for stack_index, note in enumerate(notes):
             lower = note.lower()
             if query and query not in lower:
                 continue
@@ -2591,7 +2636,7 @@ class ForensicWorkbench:
                 continue
             if selected_filter == "Catatan" and "catatan" not in lower:
                 continue
-            filtered.append(note)
+            filtered.append((stack_index, note))
 
         if not filtered:
             empty = tk.Frame(self.history_container, bg=self.SURFACE)
@@ -2604,8 +2649,7 @@ class ForensicWorkbench:
                      font=("Segoe UI", 9)).pack(pady=(5, 0))
             return
 
-        chronology = project_chronology(self.project)
-        for index, item in enumerate(filtered):
+        for display_index, (stack_index, item) in enumerate(filtered):
             lower = item.lower()
             if "relasi" in lower:
                 category = "Relasi"
@@ -2623,18 +2667,18 @@ class ForensicWorkbench:
             row = tk.Frame(
                 self.history_container,
                 bg=self.SUCCESS_BG
-                if index == 0 else self.SURFACE,
+                if stack_index == 0 else self.SURFACE,
                 padx=16,
                 pady=12,
                 cursor="hand2",
                 highlightbackground=self.BORDER,
                 highlightthickness=1,
             )
-            row.pack(fill="x", padx=12, pady=(12 if index == 0 else 0, 5))
+            row.pack(fill="x", padx=12, pady=(12 if display_index == 0 else 0, 5))
             marker = tk.Canvas(row, width=28, height=28,
                                bg=row.cget("bg"), highlightthickness=0)
             marker.pack(side="left", padx=(0, 12))
-            if index < len(notes) - 1:
+            if display_index < len(filtered) - 1:
                 marker.create_line(13, 16, 13, 28, fill=self.BORDER, width=2)
             marker.create_oval(7, 3, 19, 15,
                                fill=accent,
@@ -2643,14 +2687,18 @@ class ForensicWorkbench:
             detail.pack(side="left", fill="x", expand=True)
             tk.Label(detail, text=category.upper(), fg=accent, bg=row.cget("bg"),
                      font=("Segoe UI", 7, "bold")).pack(anchor="w")
+            if stack_index == 0:
+                tk.Label(detail, text="TERATAS · TERBARU", fg=self.TEAL,
+                         bg=row.cget("bg"),
+                         font=("Segoe UI", 7, "bold")).pack(anchor="w", pady=(2, 0))
             tk.Label(detail, text=item, fg=self.INK, bg=row.cget("bg"),
-                     font=("Segoe UI", 10, "bold" if index == 0 else "normal")).pack(anchor="w")
-            timestamp = chronology[-1 - index][0] if index < len(chronology) else "—"
-            tk.Label(detail, text=f"{timestamp}    ·    Langkah analisis #{notes.index(item) + 1}",
+                     font=("Segoe UI", 10, "bold" if stack_index == 0 else "normal")).pack(anchor="w")
+            position = stack_index + 1
+            tk.Label(detail, text=f"Posisi stack #{position}",
                      fg=self.MUTED, bg=row.cget("bg"),
                      font=("Consolas", 8)).pack(anchor="w", pady=(4, 0))
-            callback = lambda _event, note=item, time=timestamp, step=index + 1: self.open_history_detail(
-                note, time, step
+            callback = lambda _event, note=item, stack_position=position: self.open_history_detail(
+                note, stack_position
             )
             for widget in (row, marker, detail, *detail.winfo_children()):
                 widget.bind("<Button-1>", callback)
@@ -2704,15 +2752,23 @@ class ForensicWorkbench:
         notes = stack_to_list(self.project["analysis_stack"])
         if not notes:
             messagebox.showinfo("Tidak ada langkah",
-                                "Belum ada langkah yang dapat dibatalkan.",
+                                "Belum ada entri log yang dapat dihapus.",
                                 parent=self.root)
+            return
+        if not messagebox.askyesno(
+            "Hapus entri teratas",
+            "Hapus catatan terbaru dari log analisis?\n\n"
+            "Data aktivitas dan relasi proyek tidak akan berubah.",
+            parent=self.root,
+        ):
             return
         removed = stack_pop(self.project["analysis_stack"])
         self.update_metrics()
         self.refresh_history()
         messagebox.showinfo(
-            "Langkah dibatalkan",
-            f"Langkah terakhir dihapus dari jejak:\n\n{removed}",
+            "Entri log dihapus",
+            f"Catatan ini dihapus dari log:\n\n{removed}\n\n"
+            "Data aktivitas dan relasi proyek tidak berubah.",
             parent=self.root,
         )
 
@@ -2825,9 +2881,9 @@ class ForensicWorkbench:
             cursor="hand2",
         ).pack(anchor="e", padx=18, pady=(0, 14))
 
-    def open_history_detail(self, item, timestamp, step):
+    def open_history_detail(self, item, step):
         popup = tk.Toplevel(self.root)
-        popup.title("Detail langkah analisis")
+        popup.title("Detail entri stack")
         popup.transient(self.root)
         popup.geometry("420x220")
         popup.configure(bg=self.SURFACE)
@@ -2835,7 +2891,7 @@ class ForensicWorkbench:
 
         tk.Label(
             popup,
-            text=f"LANGKAH {step}",
+            text=f"POSISI STACK #{step}",
             fg=self.TEAL,
             bg=self.SUCCESS_BG,
             font=("Segoe UI", 8, "bold"),
@@ -2853,7 +2909,7 @@ class ForensicWorkbench:
         ).pack(anchor="w", padx=20)
         tk.Label(
             popup,
-            text=timestamp,
+            text="Entri teratas adalah catatan terbaru dan akan dihapus lebih dahulu.",
             fg=self.MUTED,
             bg=self.SURFACE,
             font=("Consolas", 9),
